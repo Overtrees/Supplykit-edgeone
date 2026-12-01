@@ -29,22 +29,44 @@ const fmtDays = (d: number | null): string => {
   return t('fr.days_ago', { n: d })
 }
 
-export function useFreshness(channel?: string) {
+// loggedIn: 取数时机必须与登录态对齐(2026-12-01 根治看板胶囊圆点不出)。
+//   App 在登录完成前就已挂载, 而这支 hook 原本一生只发一次请求: 挂载时无 token →
+//   /data-freshness 被 401、catch 静默吞掉、data 恒 null; 登录成功不重挂 App、
+//   channel 又不变, effect 永不重跑 → 胶囊圆点与明细浮层整会话皆空。各列表页的
+//   页内圆点是页面在登录后挂载时各自调的, 时机天然正确, 所以一直正常。
+//   现在: 未登录不发(不再把唯一一发浪费在注定 401 的时刻), 登录翻 true 时
+//   由依赖变化自动补发。列表页只在登录后存在, 用默认 true, 行为不变。
+//   另补会话内保鲜(同日用户确认的业务语义: 圆点达到阈值自动出现、持续到数据
+//   导入更新后才消失): 只在挂载查一次的话, 应用开着跨过阈值圆点不会出现、
+//   导入更新后圆点也不会自己消失。故切回前台重查 + 15 分钟慢速轮询, 单次
+//   请求失败不锁死, 下个触发点自愈 —— 圆点的出现/消失只跟数据状态走。
+export function useFreshness(channel?: string, loggedIn: boolean = true) {
   const [data, setData] = useState<FreshData | null>(null)
   useEffect(() => {
+    if (!loggedIn) return
     let alive = true
-    api
-      .get<FreshData>(`/api/data-freshness?channel=${channel || 'jd'}&t=${freshStamp()}`, {
-        timeout: 20000,
-      })
-      .then(r => {
-        if (alive) setData(r?.data || null)
-      })
-      .catch(() => {})
+    const load = () => {
+      api
+        .get<FreshData>(`/api/data-freshness?channel=${channel || 'jd'}&t=${freshStamp()}`, {
+          timeout: 20000,
+        })
+        .then(r => {
+          if (alive) setData(r?.data || null)
+        })
+        .catch(() => {})
+    }
+    load()
+    const onVis = () => {
+      if (document.visibilityState === 'visible') load()
+    }
+    document.addEventListener('visibilitychange', onVis)
+    const timer = setInterval(load, 15 * 60 * 1000)
     return () => {
       alive = false
+      document.removeEventListener('visibilitychange', onVis)
+      clearInterval(timer)
     }
-  }, [channel])
+  }, [channel, loggedIn])
   return data
 }
 

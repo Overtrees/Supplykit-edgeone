@@ -176,8 +176,7 @@ export default function App() {
   // 2026-10-30 兜底文案必须与 channels 注册表一致: 原兜底写 '京东' → 首屏/接口未返回时
   //   胶囊显示"京东", 数据到了才变"京东渠道"(用户感知为"有概率变成京东")
   const _chLabel = channelName(channels.find(c => c.code === channel)) || channel
-  const fresh = useFreshness(channel) // 2026-10-29 数据新鲜度(看板胶囊左侧圆点)
-  const [freshOpen, setFreshOpen] = useState(false)
+
   const syncOld = useAppStore(s => s.syncOld)
   // 2026-11-05 根治「多页面卡加载中/同步中」: 胶囊此前只看 store.syncing ——
   //   那是**页面手动配对**的计数器(全仓 20+ 处 setSyncing), 任何一处漏配对或多配一次, 胶囊就卡住。
@@ -661,6 +660,11 @@ export default function App() {
       return false
     }
   })
+  // 2026-12-01 数据新鲜度(看板胶囊左侧圆点): 声明放在 loggedIn 之后 —— hook 要拿登录态
+  //   对齐取数时机(原声明在文件前段, App 未登录挂载时那一发请求必然 401 且永不重发,
+  //   胶囊圆点整会话不出; 根因与修法见 components/Freshness.tsx 的 useFreshness 注释)
+  const fresh = useFreshness(channel, loggedIn)
+  const [freshOpen, setFreshOpen] = useState(false)
   // 401 确认后再回登录页(10-26: 防偶发 401 误踢——无痕冷实例/慢网络单接口 401 曾直接踢出清空输入;
   // 任何接口标记 may-expired → check 确认(真失效才 setLoggedIn(false)), 10s 限频防并发风暴)
   useEffect(() => {

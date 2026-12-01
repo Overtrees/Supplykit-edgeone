@@ -59,13 +59,19 @@ interface BatchDeleteResp {
 // 2026-10-27 页面快照(切回秒显旧/后台静默更新; 无写事件场景): 进销存
 let _snapInv = null
 
+// 批次展开的身份(单点定义, 展开键/拉取/渲染三处共用): sku|仓|69码 —— 与 batches 唯一键、
+// with-sales 的 batch_count 四维口径一致。2026-12-01 根治: 此前身份只有 sku|仓,
+// 同 SKU 同仓的第二个码行与第一个码行共用展开键与同一份批次数据, 整组批次在两个码行下
+// 各渲染一遍(重复显示); 身份收敛到一处后不再允许各消费点各拼一份。
+const batchKeyOf = x => x.sku + '|' + x.warehouse + '|' + (x.barcode || '')
+
 export default function InventoryPage({ highlightSku, highlightWarehouse }: InventoryPageProps) {
   const fresh = useFreshness(useAppStore.getState().channel) // 2026-10-29 新鲜度
   const [batchOpen, setBatchOpen] = useState([])
   const [batchData, setBatchData] = useState({})
   const [batchLoading, setBatchLoading] = useState({})
   const toggleBatch = x => {
-    const key = x.sku + '|' + x.warehouse
+    const key = batchKeyOf(x)
     setBatchOpen(prev => (prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key]))
     if (!batchData[key] && !batchLoading[key]) {
       setBatchLoading(prev => ({ ...prev, [key]: true }))
@@ -78,7 +84,9 @@ export default function InventoryPage({ highlightSku, highlightWarehouse }: Inve
             '&warehouse=' +
             encodeURIComponent(x.warehouse) +
             '&warehouse_type=' +
-            encodeURIComponent(whType),
+            encodeURIComponent(whType) +
+            '&barcode=' +
+            encodeURIComponent(x.barcode || ''),
         )
         .then(r => {
           setBatchData(prev => ({ ...prev, [key]: r.data || [] }))
@@ -532,7 +540,7 @@ export default function InventoryPage({ highlightSku, highlightWarehouse }: Inve
                   if (!col) return null
                   let el
                   if (col.id === 'warehouse') {
-                    const isOpen = batchOpen.includes(x.sku + '|' + x.warehouse)
+                    const isOpen = batchOpen.includes(batchKeyOf(x))
                     const hasBatch = (x.batch_count || 0) > 1
                     el = React.createElement(
                       'td',
@@ -860,7 +868,7 @@ export default function InventoryPage({ highlightSku, highlightWarehouse }: Inve
                     )
                   return el
                 })
-                const bk = x.sku + '|' + x.warehouse
+                const bk = batchKeyOf(x)
                 const isOpen = batchOpen.includes(bk)
                 const batchTrs = []
                 const _span = visCols.length + (invBatch ? 1 : 0)
@@ -1030,12 +1038,16 @@ export default function InventoryPage({ highlightSku, highlightWarehouse }: Inve
                         col.id === 'channel' ||
                         col.id === 'brand'
                       ) {
+                        // 条码取批次自身的码(后端 2026-10-29 起已带出 b.barcode):
+                        // 此前取父行 x.barcode, 别码的批次也会顶着父行的码显示, 与身份四维不符
                         const v =
                           col.id === 'name'
                             ? x.product_name
                             : col.id === 'brand'
                               ? x.brand || '-'
-                              : x[col.id] || '-'
+                              : col.id === 'barcode'
+                                ? b.barcode || '-'
+                                : x[col.id] || '-'
                         el = React.createElement(
                           'td',
                           { key: col.id, style: { fontSize: 'var(--font-xs)' } },

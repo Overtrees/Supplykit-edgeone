@@ -412,6 +412,71 @@ check("inventory 删除 200", r.status_code == 200 and r.json().get("ok") is Tru
 r = client.get("/batches?channel=jd&sku=SKU0001", headers=AH)
 check("batches 200", r.status_code == 200 and r.json().get("ok") is True, r.text[:120])
 
+# 2026-12-01 批次展开按码过滤(根治: 同 SKU 同仓多码时, 整组批次在每个码行下各渲染一遍)。
+#   批次身份是四维(sku+仓+仓型+69码), batch_count 早已按四维数, 展开链路此前只按 sku+仓。
+#   mock 库没有 batches 数据分支(fake_query 恒回 []), 这里替身 routes.batches.query
+#   捕获 SQL/参数, 直接验路由本体的过滤口径; 前端展开身份用源码断言锁(见本块末)。
+import routes.batches as _rbm
+_cap = {}
+
+
+def _cap_query(sql, params=None):
+    _cap["sql"] = sql
+    _cap["params"] = list(params or [])
+    return [{"id": 1, "sku": "SKU0001", "barcode": "69-01", "warehouse": "华东C仓",
+             "warehouse_type": "own", "prod_date": "2026-09-05",
+             "exp_date": "2027-05-25", "qty": 50}]
+
+
+_oq = _rbm.query
+_rbm.query = _cap_query
+try:
+    _rbm.list_batches(channel="jd", sku="SKU0001", warehouse="华东C仓",
+                      warehouse_type="own", barcode="69-01")
+    check("batches 带 barcode 时按码过滤(COALESCE 口径与 batch_count 子查询一致)",
+          "COALESCE(barcode,'')=%s" in _cap["sql"] and "69-01" in _cap["params"],
+          _cap.get("sql", "")[:200])
+    _rbm.list_batches(channel="jd", sku="SKU0001", warehouse="华东C仓",
+                      warehouse_type="own", barcode="")
+    check("batches barcode='' 时只回空码批次(空码批次只归空码行)",
+          "COALESCE(barcode,'')=%s" in _cap["sql"] and "" in _cap["params"],
+          _cap.get("sql", "")[:200])
+    _rbm.list_batches(channel="jd", sku="SKU0001", warehouse="华东C仓",
+                      warehouse_type="own")
+    check("batches 不带 barcode 时不加按码过滤(裸调/旧调用方行为不变)",
+          "COALESCE(barcode,'')=%s" not in _cap["sql"], _cap.get("sql", "")[:200])
+finally:
+    _rbm.query = _oq
+_src_inv_pg = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..",
+                                "frontend", "src", "pages", "InventoryPage.tsx"),
+                   encoding="utf-8").read()
+check("进销存批次展开身份单点 batchKeyOf(sku|仓|69码), 定义+三处共用",
+      _src_inv_pg.count("batchKeyOf") >= 4 and "(x.barcode || '')" in _src_inv_pg,
+      "InventoryPage.tsx")
+check("进销存批次展开身份不再有 sku|仓 二维拼法残留(负对照)",
+      "const key = x.sku" not in _src_inv_pg and "bk = x.sku" not in _src_inv_pg
+      and "includes(x.sku" not in _src_inv_pg, "InventoryPage.tsx")
+check("进销存批次拉取带 barcode 参数",
+      "'&barcode='" in _src_inv_pg and "encodeURIComponent(x.barcode || '')" in _src_inv_pg,
+      "InventoryPage.tsx")
+check("进销存批次行条码取批次自身 b.barcode(不再冒用父行条码)",
+      "b.barcode || '-'" in _src_inv_pg, "InventoryPage.tsx")
+
+# 2026-12-01 看板胶囊新鲜度圆点根治的静态锁(机制时序由前端 freshness.test.tsx 锁):
+#   useFreshness 的取数必须与登录态对齐 —— 未登录不发、effect 依赖含 loggedIn,
+#   且 App 调用点必须把 loggedIn 传进去。防后人把依赖删回去退化成"挂载即发唯一一发"。
+_FE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "frontend", "src")
+_src_fresh = open(os.path.join(_FE_DIR, "components", "Freshness.tsx"), encoding="utf-8").read()
+_src_app = open(os.path.join(_FE_DIR, "App.tsx"), encoding="utf-8").read()
+check("useFreshness 未登录不发请求且 effect 依赖含 loggedIn",
+      "if (!loggedIn) return" in _src_fresh and "[channel, loggedIn]" in _src_fresh,
+      "Freshness.tsx")
+check("App 把 loggedIn 传给 useFreshness(胶囊圆点的数据链)",
+      "useFreshness(channel, loggedIn)" in _src_app, "App.tsx")
+check("useFreshness 会话内保鲜(切回前台重查+间隔轮询, 圆点随数据状态出现/消失)",
+      "visibilitychange" in _src_fresh and "setInterval" in _src_fresh,
+      "Freshness.tsx")
+
 r = client.get("/replenishment-config/history?channel=jd", headers=AH)
 check("config history 200", r.status_code == 200 and r.json().get("ok") is True, r.text[:120])
 r = client.get("/replenishment-config/slow-cats?channel=jd", headers=AH)
