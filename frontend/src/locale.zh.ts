@@ -652,7 +652,7 @@ export const zh: Record<string, string> = {
   'inv.exp.expired_icon': '✗ 过期',
   'inv.exp.over_third_icon': '✗ 已超1/3',
   'inv.exp.ot_no': '否',
-  'inv.exp.ot_suffix': '·已超1/3',
+  'inv.exp.ot_suffix': '·现已超1/3',
   'inv.exp.expired_short': '已过期',
   'inv.act.slow': '动销放缓，促动销',
   'inv.act.normal': '正常销售',

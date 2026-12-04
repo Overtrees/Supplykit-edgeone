@@ -62,7 +62,7 @@ describe('备注动作建议(档位 × 超1/3 二维)', () => {
   beforeEach(() => setLocale('zh'))
   afterEach(() => setLocale('zh'))
 
-  it('34% 正常·已超1/3 → 不可送仓(本批根治的目标行)', () => {
+  it('34% 正常·现已超1/3 → 不可送仓(本批根治的目标行)', () => {
     expect(expiryActionLabel('ok', 34, 'over')).toBe('不可送仓，转线下/内购/临期渠道处理')
   })
 
@@ -84,7 +84,7 @@ describe('备注动作建议(档位 × 超1/3 二维)', () => {
     expect(expiryActionLabel('', 0, '')).toBe('')
   })
 
-  it('备注整串组合: {pct}% {档位}{·已超1/3} → {动作}', () => {
+  it('备注整串组合: {pct}% {档位}{·现已超1/3} → {动作}', () => {
     const note =
       34 +
       '% ' +
@@ -92,6 +92,13 @@ describe('备注动作建议(档位 × 超1/3 二维)', () => {
       t('inv.exp.ot_suffix') +
       ' → ' +
       expiryActionLabel('ok', 34, 'over')
-    expect(note).toBe('34% 正常·已超1/3 → 不可送仓，转线下/内购/临期渠道处理')
+    expect(note).toBe('34% 正常·现已超1/3 → 不可送仓，转线下/内购/临期渠道处理')
+  })
+
+  it('后缀文案: 加「现」字强调当前状态(仅备注后缀, 超1/3列文案不动)', () => {
+    expect(zh['inv.exp.ot_suffix']).toBe('·现已超1/3')
+    expect(en['inv.exp.ot_suffix']).toBe('·Now over 1/3')
+    expect(zh['inv.exp.over_third_icon']).toBe('✗ 已超1/3')
+    expect(en['inv.exp.over_third_icon']).toBe('✗ Over 1/3')
   })
 })

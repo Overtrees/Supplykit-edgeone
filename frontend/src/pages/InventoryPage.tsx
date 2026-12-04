@@ -756,9 +756,7 @@ export default function InventoryPage({ highlightSku, highlightWarehouse }: Inve
                     const _nb = x.batch_pct || 0
                     const _not = x.batch_over_third || ''
                     const _nclr = expiryStatusColor(_ns)
-                    const _nlbl =
-                      expiryStatusLabel(_ns, false) +
-                      (_not === 'over' ? t('inv.exp.ot_suffix') : '')
+                    const _nlbl = expiryStatusLabel(_ns, false)
                     const _nact = expiryActionLabel(_ns, _nb, _not)
                     el = React.createElement(
                       'td',
@@ -772,6 +770,23 @@ export default function InventoryPage({ highlightSku, highlightWarehouse }: Inve
                                 style: { color: _nclr, fontWeight: 'var(--fw-semibold)' },
                               },
                               _nb + '% ' + _nlbl,
+                              // 2026-12-04 §15.245 修订: 「·现已超1/3」后缀单独标红(与超1/3列
+                              //   同色同字重), 不再拼进档位色字符串 —— 正常档时后缀曾是
+                              //   绿色, 警示不足; 后缀文案同期加「现」字强调当前状态
+                              //   (批次行备注同口径, 见下方批次行渲染)
+                              _not === 'over'
+                                ? React.createElement(
+                                    'span',
+                                    {
+                                      key: 'x',
+                                      style: {
+                                        color: 'var(--danger)',
+                                        fontWeight: 'var(--fw-semibold)',
+                                      },
+                                    },
+                                    t('inv.exp.ot_suffix'),
+                                  )
+                                : null,
                             ),
                             ' → ',
                             React.createElement(
@@ -1011,7 +1026,7 @@ export default function InventoryPage({ highlightSku, highlightWarehouse }: Inve
                                 : '-',
                         )
                       } else if (col.id === 'note')
-                        // 与汇总行同一套组合(§15.245): {pct}% {档位}{·已超1/3} → {二维动作};
+                        // 与汇总行同一套组合(§15.245): {pct}% {档位}{·现已超1/3} → {二维动作};
                         //   旧「正常消耗/消耗中」进度语(batchUseLabel)就此退役
                         el = React.createElement(
                           'td',
@@ -1027,10 +1042,21 @@ export default function InventoryPage({ highlightSku, highlightWarehouse }: Inve
                                       fontWeight: 'var(--fw-semibold)',
                                     },
                                   },
-                                  pct +
-                                    '% ' +
-                                    expiryStatusLabel(b_status, false) +
-                                    (b_ot === 'over' ? t('inv.exp.ot_suffix') : ''),
+                                  pct + '% ' + expiryStatusLabel(b_status, false),
+                                  // 与汇总行同口径(§15.245 修订): 「·现已超1/3」后缀单独标红
+                                  b_ot === 'over'
+                                    ? React.createElement(
+                                        'span',
+                                        {
+                                          key: 'x',
+                                          style: {
+                                            color: 'var(--danger)',
+                                            fontWeight: 'var(--fw-semibold)',
+                                          },
+                                        },
+                                        t('inv.exp.ot_suffix'),
+                                      )
+                                    : null,
                                 ),
                                 ' → ',
                                 React.createElement(

@@ -650,7 +650,7 @@ export const en: Record<string, string> = {
   'inv.exp.expired_icon': '✗ Expired',
   'inv.exp.over_third_icon': '✗ Over 1/3',
   'inv.exp.ot_no': 'No',
-  'inv.exp.ot_suffix': '·Over 1/3',
+  'inv.exp.ot_suffix': '·Now over 1/3',
   'inv.exp.expired_short': 'Expired',
   'inv.act.slow': 'Slow moving — promote',
   'inv.act.normal': 'Selling normally',

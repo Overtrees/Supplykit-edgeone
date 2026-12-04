@@ -574,6 +574,25 @@ check("进销存页不再调用旧键 inv.exp.no 且 batchUseLabel 已退役(负
       and "batchUseLabel," not in _src_inv_pg,
       "InventoryPage.tsx")
 
+# 2026-12-04 §15.245 修订: 备注「·现已超1/3」后缀单独标红 + 文案加「现」字。
+#   原先后缀拼进档位色字符串, 正常档时是绿色, 警示不足; 改为独立 span 用
+#   var(--danger) + semibold(与超1/3列同色同字重), 文案 ot_suffix 加「现」字
+#   强调当前状态(超1/3列「✗ 已超1/3」不动)。锁法: 源码锁数两处备注渲染的红色
+#   后缀 span(汇总行 _not / 批次行 b_ot 各一), 负对照锁旧拼串形态消失(未超1/3
+#   时无红色后缀可达); 后缀文案本身由前端 expiryLabels.test.ts 锁。
+import re as _re_otx
+_otx_pat = (r"(?:_not|b_ot) === 'over'\s*\?\s*React\.createElement\(\s*'span',\s*"
+            r"\{\s*key: 'x',\s*style: \{\s*color: 'var\(--danger\)',\s*"
+            r"fontWeight: 'var\(--fw-semibold\)',?\s*\},?\s*\},\s*t\('inv\.exp\.ot_suffix'\)")
+_otx_hits = _re_otx.findall(_otx_pat, _src_inv_pg)
+check("备注「·现已超1/3」后缀独立红色 span(汇总行+批次行两处, danger+semibold)",
+      len(_otx_hits) == 2, "InventoryPage.tsx hits=%d" % len(_otx_hits))
+check("备注后缀不再拼进档位色字符串(负对照)",
+      "expiryStatusLabel(_ns, false) +" not in _src_inv_pg
+      and "expiryStatusLabel(b_status, false) +" not in _src_inv_pg
+      and "? t('inv.exp.ot_suffix') : '')" not in _src_inv_pg,
+      "InventoryPage.tsx")
+
 # 2026-12-01 看板胶囊新鲜度圆点根治的静态锁(机制时序由前端 freshness.test.tsx 锁):
 #   useFreshness 的取数必须与登录态对齐 —— 未登录不发、effect 依赖含 loggedIn,
 #   且 App 调用点必须把 loggedIn 传进去。防后人把依赖删回去退化成"挂载即发唯一一发"。
