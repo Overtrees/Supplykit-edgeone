@@ -641,19 +641,22 @@ export const en: Record<string, string> = {
   'inv.exp.ok_icon': '✓ Normal',
   'inv.exp.warn': 'Near expiry',
   'inv.exp.warn_icon': '⚠️ Near expiry',
-  'inv.exp.no': 'Over',
-  'inv.exp.no_icon': '✗ No batch',
+  // 2026-12-04: status code 'no' and its "No batch" label retired (§15.245) —
+  //   'over' = over 2/3 of shelf life consumed; the over-1/3 column's "No"
+  //   gets its own key ot_no instead of sharing a key with a status name.
+  'inv.exp.over': 'Over 2/3',
+  'inv.exp.over_icon': '✗ Over 2/3',
   'inv.exp.expired': 'Expired',
   'inv.exp.expired_icon': '✗ Expired',
   'inv.exp.over_third_icon': '✗ Over 1/3',
+  'inv.exp.ot_no': 'No',
+  'inv.exp.ot_suffix': '·Over 1/3',
   'inv.exp.expired_short': 'Expired',
-  'inv.use.half_icon': '⚠️ Over half used',
-  'inv.use.mid_icon': '🟡 In use',
-  'inv.use.normal_icon': '🟢 Normal',
-  'inv.use.fresh_icon': '⚪ New batch',
   'inv.act.slow': 'Slow moving — promote',
   'inv.act.normal': 'Selling normally',
   'inv.act.promo': 'Promote / transfer',
+  'inv.act.no_intake':
+    'No warehouse intake — clear via offline / staff purchase / near-expiry channels',
   'inv.act.clear': 'Clear stock / return',
   'inv.act.scrap': 'Scrap / return to supplier',
   'oms.st.done': 'Completed',

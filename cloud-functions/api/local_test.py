@@ -462,6 +462,118 @@ check("进销存批次拉取带 barcode 参数",
 check("进销存批次行条码取批次自身 b.barcode(不再冒用父行条码)",
       "b.barcode || '-'" in _src_inv_pg, "InventoryPage.tsx")
 
+# 2026-12-04 效期两层分离(§15.245): 档位(总效期总体判断)与超1/3标记(送仓口径)
+#   原共用一码 'no'(已消耗≥1/3), 前端文案又把 'no' 映射成「无批次」—— 有批次的行
+#   (如 pct=34、batch_count=3)也显示无批次, 且汇总/展开两处阈值三套并存。
+#   锁法: 纯函数 _expiry_tier 直测边界与两层独立性 + 路由捕获验 with-sales 下发字段
+#   + 源码负对照防旧码/旧文案回潮(文案映射本身由前端 expiryLabels.test.ts 锁)。
+import routes.insights as _ins_mod
+_tier = _ins_mod._expiry_tier
+check("效期档位边界 r=0.39→ok / 0.40→warn / 0.66→warn / 0.67→over / 1.0→expired",
+      _tier(117, 300, 3)[0] == "ok" and _tier(120, 300, 3)[0] == "warn"
+      and _tier(198, 300, 3)[0] == "warn" and _tier(201, 300, 3)[0] == "over"
+      and _tier(300, 300, 3)[0] == "expired",
+      str([_tier(c, 300, 3) for c in (117, 120, 198, 201, 300)]))
+check("超1/3 与档位独立: r=0.34 档位 ok 且 over_third=over(正常·已超1/3 可达)",
+      _tier(102, 300, 3) == ("ok", 34.0, "over"), str(_tier(102, 300, 3)))
+check("超1/3 near: 未超但在途天数内越线 → near 且档位仍 ok",
+      _tier(95, 300, 10) == ("ok", 32.0, "near"), str(_tier(95, 300, 10)))
+check("超1/3 否: 未超且在途不越线 → over_third=''",
+      _tier(90, 300, 3)[2] == "", str(_tier(90, 300, 3)))
+check("效期 expired 时 over_third 留空(前端按档位派生已过期显示)",
+      _tier(310, 300, 3) == ("expired", 103.0, ""), str(_tier(310, 300, 3)))
+check("效期判定负对照: td<=0 脏数据沿旧口径(cons>=td→expired, 否则空档/空标记)",
+      _tier(5, 0, 3) == ("expired", 0, "") and _tier(-1, 0, 3) == ("", 0, ""),
+      str((_tier(5, 0, 3), _tier(-1, 0, 3))))
+
+from datetime import timedelta as _tdlt
+_ins_today = _ins_mod.now_cn().date()
+
+
+def _ins_d(days_ago, total):
+    _p = _ins_today - _tdlt(days=days_ago)
+    return _p.isoformat(), (_p + _tdlt(days=total)).isoformat()
+
+
+_ins_pd1, _ins_ed1 = _ins_d(102, 300)   # r=0.34 → ok + over
+_ins_pd2, _ins_ed2 = _ins_d(210, 300)   # r=0.70 → over
+_INS_INV_ROWS = [
+    {"id": 1, "sku": "SKU-T1", "warehouse": "华东C仓", "warehouse_type": "own",
+     "available_qty": 10, "in_transit_qty": 0, "c_transit": 0, "safety_qty": 0,
+     "product_name": "效期测试1", "month_inbound": 0, "month_outbound": 0,
+     "beginning_stock": 10, "barcode": "69-T1", "brand": "", "price": 0, "batch_count": 1},
+    {"id": 2, "sku": "SKU-T2", "warehouse": "华东C仓", "warehouse_type": "own",
+     "available_qty": 10, "in_transit_qty": 0, "c_transit": 0, "safety_qty": 0,
+     "product_name": "效期测试2", "month_inbound": 0, "month_outbound": 0,
+     "beginning_stock": 10, "barcode": "69-T2", "brand": "", "price": 0, "batch_count": 1},
+    {"id": 3, "sku": "SKU-T3", "warehouse": "华东C仓", "warehouse_type": "own",
+     "available_qty": 10, "in_transit_qty": 0, "c_transit": 0, "safety_qty": 0,
+     "product_name": "效期测试3", "month_inbound": 0, "month_outbound": 0,
+     "beginning_stock": 10, "barcode": "69-T3", "brand": "", "price": 0, "batch_count": 1},
+    {"id": 4, "sku": "SKU-T4", "warehouse": "华东C仓", "warehouse_type": "own",
+     "available_qty": 10, "in_transit_qty": 0, "c_transit": 0, "safety_qty": 0,
+     "product_name": "效期测试4", "month_inbound": 0, "month_outbound": 0,
+     "beginning_stock": 10, "barcode": "69-T4", "brand": "", "price": 0, "batch_count": 0},
+]
+_INS_BATCH_ROWS = [
+    {"sku": "SKU-T1", "barcode": "69-T1", "pd": _ins_pd1, "ed": _ins_ed1, "cnt": 1},
+    {"sku": "SKU-T2", "barcode": "69-T2", "pd": _ins_pd2, "ed": _ins_ed2, "cnt": 1},
+    {"sku": "SKU-T3", "barcode": "69-T3", "pd": "", "ed": "", "cnt": 1},
+]
+
+
+def _ins_cap_query(sql, params=None):
+    if "ROW_NUMBER" in sql and "FROM batches" in sql:
+        return [dict(r) for r in _INS_BATCH_ROWS]
+    if "FROM inventory i" in sql:
+        return [dict(r) for r in _INS_INV_ROWS]
+    return []
+
+
+def _ins_cap_one(sql, params=None):
+    if "replenishment_config" in sql:
+        return {"value": "3"}
+    if "COUNT(*)" in sql:
+        return {"c": len(_INS_INV_ROWS)}
+    return None
+
+
+_oq_ins, _oo_ins = _ins_mod.query, _ins_mod.one
+_ins_mod.query, _ins_mod.one = _ins_cap_query, _ins_cap_one
+try:
+    _ins_resp = _ins_mod.inventory_with_sales(wh_type="own", channel="jd", page=0,
+                                              page_size=0, search="", mode="bbcc")
+finally:
+    _ins_mod.query, _ins_mod.one = _oq_ins, _oo_ins
+_ins_items = _ins_resp.get("data") or []
+_ins_by_sku = {i.get("sku"): i for i in _ins_items if isinstance(i, dict)}
+check("with-sales 下发 batch_over_third 且与档位独立(r=0.34: ok + pct=34 + over)",
+      (_ins_by_sku.get("SKU-T1") or {}).get("batch_status") == "ok"
+      and (_ins_by_sku.get("SKU-T1") or {}).get("batch_pct") == 34
+      and (_ins_by_sku.get("SKU-T1") or {}).get("batch_over_third") == "over",
+      str(_ins_by_sku.get("SKU-T1"))[:200])
+check("with-sales 档位 over 正常下发(r=0.70)",
+      (_ins_by_sku.get("SKU-T2") or {}).get("batch_status") == "over"
+      and (_ins_by_sku.get("SKU-T2") or {}).get("batch_over_third") == "over",
+      str(_ins_by_sku.get("SKU-T2"))[:200])
+check("with-sales 负对照: 批次无生产/到期日 → status 与 over_third 皆空",
+      (_ins_by_sku.get("SKU-T3") or {}).get("batch_status") == ""
+      and (_ins_by_sku.get("SKU-T3") or {}).get("batch_over_third") == "",
+      str(_ins_by_sku.get("SKU-T3"))[:200])
+check("with-sales 负对照: 无批次行 → status 与 over_third 皆空",
+      (_ins_by_sku.get("SKU-T4") or {}).get("batch_status") == ""
+      and (_ins_by_sku.get("SKU-T4") or {}).get("batch_over_third") == "",
+      str(_ins_by_sku.get("SKU-T4"))[:200])
+_src_ins245 = open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "routes", "insights.py"), encoding="utf-8").read()
+check("insights 批次摘要不再产出旧码 'no' 且档位走 _expiry_tier 单点(负对照)",
+      '_st = "no"' not in _src_ins245 and "_expiry_tier(_cons, _td, _transit)" in _src_ins245,
+      "routes/insights.py")
+check("进销存页不再调用旧键 inv.exp.no 且 batchUseLabel 已退役(负对照)",
+      "t('inv.exp.no')" not in _src_inv_pg and "batchUseLabel(" not in _src_inv_pg
+      and "batchUseLabel," not in _src_inv_pg,
+      "InventoryPage.tsx")
+
 # 2026-12-01 看板胶囊新鲜度圆点根治的静态锁(机制时序由前端 freshness.test.tsx 锁):
 #   useFreshness 的取数必须与登录态对齐 —— 未登录不发、effect 依赖含 loggedIn,
 #   且 App 调用点必须把 loggedIn 传进去。防后人把依赖删回去退化成"挂载即发唯一一发"。

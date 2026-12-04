@@ -9,12 +9,7 @@ import { useToast } from '../components/Toast'
 import { useAppStore } from '../store/useAppStore'
 import { INV_COLS } from '../components/hammer/configs'
 import { colLabel } from '../components/colLabels'
-import {
-  batchUseLabel,
-  expiryActionLabel,
-  expiryStatusColor,
-  expiryStatusLabel,
-} from '../components/statusLabels'
+import { expiryActionLabel, expiryStatusColor, expiryStatusLabel } from '../components/statusLabels'
 import { t } from '../locale'
 
 const API = import.meta.env.VITE_API_BASE_URL || ''
@@ -718,23 +713,28 @@ export default function InventoryPage({ highlightSku, highlightWarehouse }: Inve
                         : null,
                     )
                   } else if (col.id === 'over_third') {
-                    const _ot_st = x.batch_status
+                    // 2026-12-04 两层分离(§15.245): 只读独立字段 batch_over_third,
+                    //   不再从效期档位派生(旧 'no' 一码两义是「无批次」误显的根源);
+                    //   已过期由档位派生(后端 expired 时该字段留空)。
+                    const _ot = x.batch_over_third || ''
                     el = React.createElement(
                       'td',
                       { key: col.id, style: { fontSize: 'var(--font-xs)' } },
-                      _ot_st === 'no'
+                      x.batch_status === 'expired'
                         ? React.createElement(
                             'span',
-                            { style: { color: 'var(--danger)', fontWeight: 'var(--fw-semibold)' } },
-                            t('inv.exp.over_third_icon'),
+                            { style: { color: 'var(--accent-purple)' } },
+                            t('inv.exp.expired_short'),
                           )
-                        : _ot_st === 'expired'
+                        : _ot === 'over'
                           ? React.createElement(
                               'span',
-                              { style: { color: 'var(--accent-purple)' } },
-                              t('inv.exp.expired_short'),
+                              {
+                                style: { color: 'var(--danger)', fontWeight: 'var(--fw-semibold)' },
+                              },
+                              t('inv.exp.over_third_icon'),
                             )
-                          : _ot_st === 'warn'
+                          : _ot === 'near'
                             ? React.createElement(
                                 'span',
                                 {
@@ -745,20 +745,21 @@ export default function InventoryPage({ highlightSku, highlightWarehouse }: Inve
                                 },
                                 t('inv.exp.warn_icon'),
                               )
-                            : _ot_st === 'ok'
-                              ? React.createElement(
-                                  'span',
-                                  { style: { color: 'var(--muted2)' } },
-                                  t('inv.exp.no'),
-                                )
-                              : '-',
+                            : React.createElement(
+                                'span',
+                                { style: { color: 'var(--muted2)' } },
+                                t('inv.exp.ot_no'),
+                              ),
                     )
                   } else if (col.id === 'note') {
                     const _ns = x.batch_status
                     const _nb = x.batch_pct || 0
+                    const _not = x.batch_over_third || ''
                     const _nclr = expiryStatusColor(_ns)
-                    const _nlbl = expiryStatusLabel(_ns, false)
-                    const _nact = expiryActionLabel(_ns, _nb)
+                    const _nlbl =
+                      expiryStatusLabel(_ns, false) +
+                      (_not === 'over' ? t('inv.exp.ot_suffix') : '')
+                    const _nact = expiryActionLabel(_ns, _nb, _not)
                     el = React.createElement(
                       'td',
                       { key: col.id, style: { fontSize: 'var(--font-xs)' } },
@@ -906,6 +907,8 @@ export default function InventoryPage({ highlightSku, highlightWarehouse }: Inve
                 } else if (isOpen && batchData[bk]) {
                   batchData[bk].forEach(function (b, bi) {
                     let pct = 0
+                    let b_status = ''
+                    let b_ot = ''
                     if (b.exp_date && b.prod_date) {
                       const dp = Math.abs(
                         (new Date(b.exp_date).getTime() - new Date(b.prod_date).getTime()) /
@@ -918,10 +921,17 @@ export default function InventoryPage({ highlightSku, highlightWarehouse }: Inve
                               Math.min(100, Math.round((daysSinceCn(b.prod_date) / dp) * 100)),
                             )
                           : 0
+                      // 2026-12-04 与后端 _expiry_tier 同表(§15.245): 档位按已消耗比
+                      //   (≥1 过期 / ≥0.67 超2/3 / ≥0.40 临近), 超1/3 独立判定(cons*3>td);
+                      //   旧版此处档位用 40/67 的取整百分、超1/3 又用 >33, 三套阈值并存。
+                      if (dp > 0) {
+                        const _cons = daysSinceCn(b.prod_date)
+                        const _r = _cons / dp
+                        b_status =
+                          _r >= 1 ? 'expired' : _r >= 0.67 ? 'over' : _r >= 0.4 ? 'warn' : 'ok'
+                        b_ot = _cons * 3 > dp ? 'over' : ''
+                      }
                     }
-                    const bcolor =
-                      pct >= 67 ? 'var(--danger)' : pct >= 40 ? 'var(--warning)' : 'var(--success)'
-                    const note = batchUseLabel(pct)
                     const bcells = visCols.map(function (id) {
                       const col = INV_COLS[whType].find(function (c) {
                         return c.id === id
@@ -953,17 +963,6 @@ export default function InventoryPage({ highlightSku, highlightWarehouse }: Inve
                           td || '-',
                         )
                       } else if (col.id === 'eff_status') {
-                        let es = ''
-                        if (b.exp_date && b.prod_date) {
-                          const cv = Math.round(
-                            (daysSinceCn(b.prod_date) /
-                              ((new Date(b.exp_date).getTime() - new Date(b.prod_date).getTime()) /
-                                86400000)) *
-                              100,
-                          )
-                          // 用**码值**而不是显示文案做比较(文案会被 i18n 改, 拿它当键必炸)
-                          es = cv >= 100 ? 'expired' : cv >= 67 ? 'no' : cv > 40 ? 'warn' : 'ok'
-                        }
                         el = React.createElement(
                           'td',
                           {
@@ -971,10 +970,10 @@ export default function InventoryPage({ highlightSku, highlightWarehouse }: Inve
                             style: {
                               fontSize: 'var(--font-xs)',
                               fontWeight: 'var(--fw-semibold)',
-                              color: expiryStatusColor(es),
+                              color: expiryStatusColor(b_status),
                             },
                           },
-                          expiryStatusLabel(es),
+                          expiryStatusLabel(b_status),
                         )
                       } else if (col.id === 'avail')
                         el = React.createElement(
@@ -986,17 +985,8 @@ export default function InventoryPage({ highlightSku, highlightWarehouse }: Inve
                           b.qty,
                         )
                       else if (col.id === 'over_third') {
-                        let ot_st = ''
-                        if (b.exp_date && b.prod_date) {
-                          const td = Math.round(
-                            (new Date(b.exp_date).getTime() - new Date(b.prod_date).getTime()) /
-                              86400000,
-                          )
-                          if (td > 0) {
-                            const cv = Math.round((daysSinceCn(b.prod_date) / td) * 100)
-                            ot_st = cv >= 100 ? 'expired' : cv > 33 ? 'no' : 'ok'
-                          }
-                        }
+                        // 与汇总行同口径: 已过期看档位、已超看独立标记、其余答「否」
+                        //   (旧版未超显示「正常」, 与汇总行的「否」同列两义, 一并收敛)
                         el = React.createElement(
                           'td',
                           {
@@ -1004,31 +994,52 @@ export default function InventoryPage({ highlightSku, highlightWarehouse }: Inve
                             style: {
                               fontSize: 'var(--font-xs)',
                               color:
-                                ot_st === 'expired'
+                                b_status === 'expired'
                                   ? 'var(--accent-purple)'
-                                  : expiryStatusColor(ot_st),
+                                  : b_ot === 'over'
+                                    ? 'var(--danger)'
+                                    : 'var(--muted2)',
+                              fontWeight: b_ot === 'over' ? 'var(--fw-semibold)' : undefined,
                             },
                           },
-                          ot_st === 'expired'
+                          b_status === 'expired'
                             ? t('inv.exp.expired_short')
-                            : ot_st === 'no'
+                            : b_ot === 'over'
                               ? t('inv.exp.over_third_icon')
-                              : ot_st
-                                ? t('inv.exp.ok')
+                              : b_status
+                                ? t('inv.exp.ot_no')
                                 : '-',
                         )
                       } else if (col.id === 'note')
+                        // 与汇总行同一套组合(§15.245): {pct}% {档位}{·已超1/3} → {二维动作};
+                        //   旧「正常消耗/消耗中」进度语(batchUseLabel)就此退役
                         el = React.createElement(
                           'td',
-                          {
-                            key: col.id,
-                            style: {
-                              fontSize: 'var(--font-xs)',
-                              color: bcolor,
-                              fontWeight: 'var(--fw-semibold)',
-                            },
-                          },
-                          pct + '% ' + note,
+                          { key: col.id, style: { fontSize: 'var(--font-xs)' } },
+                          b_status
+                            ? [
+                                React.createElement(
+                                  'span',
+                                  {
+                                    key: 's',
+                                    style: {
+                                      color: expiryStatusColor(b_status),
+                                      fontWeight: 'var(--fw-semibold)',
+                                    },
+                                  },
+                                  pct +
+                                    '% ' +
+                                    expiryStatusLabel(b_status, false) +
+                                    (b_ot === 'over' ? t('inv.exp.ot_suffix') : ''),
+                                ),
+                                ' → ',
+                                React.createElement(
+                                  'span',
+                                  { key: 'a', style: { color: 'var(--muted2)' } },
+                                  expiryActionLabel(b_status, pct, b_ot),
+                                ),
+                              ]
+                            : '-',
                         )
                       else if (
                         col.id === 'warehouse' ||

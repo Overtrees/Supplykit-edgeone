@@ -310,6 +310,7 @@ python3 scripts/smoke_check.py          # 线上冒烟：health 必须 JSON，�
 | 2026-11-17 | §15.223 ~ §15.237 | 15 | [history/2026-11-17.md](history/2026-11-17.md) |
 | 2026-11-19 | §15.238 ~ §15.242 | 5 | [history/2026-11-19.md](history/2026-11-19.md) |
 | 2026-12-01 | §15.243 ~ §15.244 | 2 | [history/2026-12-01.md](history/2026-12-01.md) |
+| 2026-12-04 | §15.245 | 1 | [history/2026-12-04.md](history/2026-12-04.md) |
 
 专题卷 3 个（不占日期分卷、不编 §15.x）：`changelog-2026-08~10.md`（跨月总览）、
 `bbcc-test-plan-2026-08.md`、`i18n-dead-keys-2026-11-05.md`。

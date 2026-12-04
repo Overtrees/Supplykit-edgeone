@@ -8,6 +8,35 @@ from routes.common import ok, traced, try_err
 router = APIRouter(tags=["insights"])
 
 
+def _expiry_tier(cons, td, transit):
+    """效期两层判定(2026-12-04 定案, 纯函数供 local_test 直测):
+    第一层 档位 = 商品总效期的总体判断, 按已消耗比 r=cons/td 分档:
+      r<0.40 → 'ok' / 0.40≤r<0.67 → 'warn' / 0.67≤r<1 → 'over'(超2/3) / r≥1 → 'expired'
+    第二层 超1/3标记 = 独立于档位的细化信号(服务电商送仓等口径: 已超即不可送仓):
+      cons*3>td → 'over'; 未超但 (cons+transit)*3>td → 'near'(在途天数内将越线); 否则 ''。
+      expired 时留 '' —— 前端按档位派生「已过期」显示, 不在此重复表达。
+    旧口径(cons≥td//3 即打 'no' 档)把第二层的线绑进第一层, 且 'no' 被前端文案
+    误读成「无批次」—— 有批次的行也显示无批次, 两层就此拆开(§15.245)。
+    td<=0(生产/到期日自相矛盾的脏数据)沿旧口径: cons>=td 视为 expired, 其余空档。
+    返回 (status, pct, over_third)。"""
+    if td > 0:
+        pct = round(cons / td * 100, 0)
+        r = cons / td
+        if r >= 1:
+            return "expired", pct, ""
+        st = "over" if r >= 0.67 else "warn" if r >= 0.40 else "ok"
+        if cons * 3 > td:
+            ot = "over"
+        elif (cons + transit) * 3 > td:
+            ot = "near"
+        else:
+            ot = ""
+        return st, pct, ot
+    if cons >= td:
+        return "expired", 0, ""
+    return "", 0, ""
+
+
 @router.get("/insights/ping")
 @traced
 def ping():
@@ -215,27 +244,17 @@ def inventory_with_sales(wh_type: str = "own", channel: str = "jd", page: int = 
                 _sku = str(_b.get("sku") or "")
                 _pd = str(_b.get("pd") or "")[:10]
                 _ed = str(_b.get("ed") or "")[:10]
-                _st, _pct, _td = "", 0, 0
+                _st, _pct, _td, _ot = "", 0, 0, ""
                 if _pd and _ed:
                     try:
                         _pdd = _bdt.strptime(_pd, "%Y-%m-%d")
                         _edd = _bdt.strptime(_ed, "%Y-%m-%d")
                         _td = (_edd - _pdd).days
                         _cons = (_now - _pdd).days
-                        _third = max(_td // 3, 1)
-                        if _td > 0:
-                            _pct = round(_cons / _td * 100, 0)
-                        if _cons >= _td:
-                            _st = "expired"
-                        elif _cons >= _third:
-                            _st = "no"
-                        elif _cons + _transit > _third:
-                            _st = "warn"
-                        else:
-                            _st = "ok"
+                        _st, _pct, _ot = _expiry_tier(_cons, _td, _transit)
                     except Exception as _e:
                             try_err('insights', '静默降级', _e)
-                _val = {"pd": _pd, "ed": _ed, "st": _st, "pct": _pct,
+                _val = {"pd": _pd, "ed": _ed, "st": _st, "pct": _pct, "ot": _ot,
                         "days": _td if _td > 0 else 0, "cnt": int(_b.get("cnt") or 0)}
                 # 按 (sku,69码) 精确存; 同时维护 SKU 级兜底(取剩余天数最小=最紧急)
                 _bcb = str(_b.get("barcode") or "")
@@ -388,6 +407,7 @@ def inventory_with_sales(wh_type: str = "own", channel: str = "jd", page: int = 
             "price": r.get("price") or 0, "batch_count": int(r.get("batch_count") or 0),
             "batch_prod_date": _bm.get("pd", ""), "batch_exp_date": _bm.get("ed", ""),
             "batch_status": _bm.get("st", ""), "batch_pct": _bm.get("pct", 0),
+            "batch_over_third": _bm.get("ot", ""),
             "batch_days": _bm.get("days", 0),
         })
     _mkW("assemble")

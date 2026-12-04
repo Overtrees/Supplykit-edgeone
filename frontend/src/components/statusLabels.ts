@@ -1,5 +1,5 @@
 /**
- * 枚举值的展示文案: 仓库类型 / 订单状态 / 效期档位 / 批次消耗档位。
+ * 枚举值的展示文案: 仓库类型 / 订单状态 / 效期档位。
  *
  * 共同点: **取值是后端契约(中文或英文码), 不能改**; 要本地化的是"显示"这一层。
  * 所以这里只做 值 → i18n 键 的映射, 页面不再写 `es === 'ok' ? '✓ 正常' : ...` 这类三元。
@@ -52,11 +52,14 @@ export function orderStatusTone(status: string): 'success' | 'danger' | 'info' |
 }
 
 /** 效期档位码白名单 —— 后端只可能有这四种; 未登记值渲染 '-' 而不是裸键名 */
-const EXP_STATUS_CODES = new Set(['ok', 'warn', 'no', 'expired'])
+const EXP_STATUS_CODES = new Set(['ok', 'warn', 'over', 'expired'])
 
 /**
- * 效期档位(批次/行级): 后端给 ok / warn / no / expired 四种码。
+ * 效期档位(批次/行级): 后端给 ok / warn / over / expired 四种码。
  * 带符号的写法只在表格里用(密度高), 语义与文字一致, 便于扫读。
+ * 2026-12-04: 旧码 'no' 退役 —— 它本义是「已消耗 ≥1/3」却被文案映射成「无批次」,
+ *   有批次的行也显示无批次。档位与超1/3标记自此两层分离(§15.245):
+ *   档位只管总效期总体判断(over = 已消耗超 2/3), 超1/3 走独立字段 batch_over_third。
  */
 export function expiryStatusLabel(code: string, withIcon = true): string {
   // 2026-11-06: 原来先选字面量 key 再 `t(key + '_icon')`, 审计脚本只认前缀拼接,
@@ -72,29 +75,23 @@ export function expiryStatusColor(code: string): string {
     ? 'var(--success)'
     : code === 'warn'
       ? 'var(--warning)'
-      : code === 'no'
+      : code === 'over'
         ? 'var(--danger)'
         : code === 'expired'
           ? 'var(--accent-purple)'
           : 'var(--muted2)'
 }
 
-/** 批次消耗进度档位(按已消耗比例): 与库存表「备注」列同口径 */
-export function batchUseLabel(pct: number): string {
-  return pct >= 67
-    ? t('inv.use.half_icon')
-    : pct >= 40
-      ? t('inv.use.mid_icon')
-      : pct > 0
-        ? t('inv.use.normal_icon')
-        : t('inv.use.fresh_icon')
-}
-
-/** 效期动作建议(超 1/3 / 临近 / 过期): 库存表备注列的第二段 */
-export function expiryActionLabel(code: string, pct: number): string {
-  if (code === 'ok') return pct > 30 ? t('inv.act.slow') : t('inv.act.normal')
-  if (code === 'warn') return t('inv.act.promo')
-  if (code === 'no') return t('inv.act.clear')
+/**
+ * 效期动作建议: 库存表备注列的第二段。二维判定(档位 × 超1/3标记):
+ * 档位先行(过期报废、超2/3 清仓), 未到这两档但已超1/3 的, 业务含义是
+ * 「不可送仓」—— 走线下/内购/临期渠道处理, 与笼统清仓区分(2026-12-04 定案)。
+ */
+export function expiryActionLabel(code: string, pct: number, overThird = ''): string {
   if (code === 'expired') return t('inv.act.scrap')
+  if (code === 'over') return t('inv.act.clear')
+  if (overThird === 'over' && (code === 'ok' || code === 'warn')) return t('inv.act.no_intake')
+  if (code === 'warn') return t('inv.act.promo')
+  if (code === 'ok') return pct > 30 ? t('inv.act.slow') : t('inv.act.normal')
   return ''
 }
