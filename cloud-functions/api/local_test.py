@@ -3312,6 +3312,47 @@ try:
     check("账期: state_get 空表默认 period 为空串(否则首结必被误拒)",
           '"period": ""' in _def_seg and "period_of()" not in _def_seg.split('return {"period"')[-1][:40],
           str(_def_seg[-200:]))
+    # 呈现单源: blocked 的 period 是被拒账期, 不得标 closed_period/closed_at
+    #   (2026-12-29 审计: 11 月被拒, status 却报 closed_period=2026-11)
+    from core.ledger import state_presentation as _pres
+    _pb = _pres({"period": "2026-11", "status": "blocked", "closed_at": "2026-12-03 00:30:00"})
+    check("账期: blocked 不标 closed_period/closed_at, 被拒账期单列",
+          _pb["closed_period"] == "" and _pb["closed_at"] == ""
+          and _pb["blocked_period"] == "2026-11" and _pb["state_status"] == "blocked",
+          str(_pb))
+    _pc = _pres({"period": "2026-09", "status": "closed", "closed_at": "2026-10-01 00:30:00"})
+    check("账期: 真结账 closed_period/closed_at 原样呈现",
+          _pc["closed_period"] == "2026-09" and _pc["closed_at"] == "2026-10-01 00:30:00"
+          and _pc["blocked_period"] == "", str(_pc))
+    _p0 = _pres({"period": "", "status": "bootstrap", "closed_at": ""})
+    check("账期: bootstrap 三个呈现字段皆空",
+          _p0["closed_period"] == "" and _p0["blocked_period"] == "" and _p0["closed_at"] == "",
+          str(_p0))
+    _rl = open("routes/ledger.py").read()
+    check("账期: status 路由走 state_presentation, 不再直拼 closed_period",
+          "state_presentation(st)" in _rl and '"closed_period": st.get("period")' not in _rl,
+          "routes/ledger.py")
+    # 整月单源: 部分缺失不逐行混源, 显式标记现算(§15.248)
+    from core.ledger import decide_begin_source as _dbs, blocked_begin_date as _bbd
+    _invk = [("S1", "", "W1"), ("S2", "", "W1")]
+    check("账期: 上期行齐全走 carryover 转结",
+          _dbs(_invk, [], _invk) == ("carryover", 0), str(_dbs(_invk, [], _invk)))
+    check("账期: 上期部分缺失整月 computed_partial_prev 不混源",
+          _dbs(_invk[:1], [], _invk) == ("computed_partial_prev", 1),
+          str(_dbs(_invk[:1], [], _invk)))
+    check("账期: 本期部分缺失整月 computed_partial_same",
+          _dbs([], _invk[:1], _invk) == ("computed_partial_same", 1),
+          str(_dbs([], _invk[:1], _invk)))
+    check("账期: 无账期行显式 computed 现算不冒充转结",
+          _dbs([], [], _invk) == ("computed", 0), str(_dbs([], [], _invk)))
+    check("账期: blocked 保留 begin_date 不抹空(防全期双算)",
+          _bbd({"begin_date": "2026-10-01"}) == "2026-10-01" and _bbd({}) == "",
+          _bbd({"begin_date": "2026-10-01"}))
+    _br_src = _src.split("def build_rows")[1].split("def _orphan_count")[0]
+    check("账期: build_rows/preview 真只读(零 execute 写副作用)",
+          "execute(" not in _br_src and "executemany(" not in _br_src, "core/ledger.py")
+    check("账期: blocked 两处写状态都走 blocked_begin_date 保留起算日",
+          _src.count("blocked_begin_date(") >= 3, "core/ledger.py")
     # 切片必须聚合: batches 以自增 id 为主键(同批次键可多行), batch_opening 以批次键为主键,
     #   直接 SELECT 搬运必撞 1062(线上实证 78 组重复)
     check("账期: 批次切片 GROUP BY 聚合(否则撞 batch_opening 主键)",
@@ -3326,8 +3367,11 @@ try:
           _cp.find("_apply_to_inventory(rows)") > _cp.find("freeze_batches(nxt")
           and _cp.find("_apply_to_inventory(rows)") > _cp.find("_write_month(period"),
           "core/ledger.py")
-    check("账期: 建账基线独立成列 ledger_base(不被结账回写污染)",
-          "ledger_base" in _src and "ledger_base IS NULL" in _src, "core/ledger.py")
+    # 2026-12-29 §15.248 双基线退役: 冻结列与 beginning_stock 分叉差 480,
+    #   基线认 beginning_stock 单源, ledger_base 不再读不写、_ensure_base 删除
+    check("账期: 基线单源 beginning_stock, ledger_base 退役零读写",
+          "COALESCE(ledger_base" not in _src and "_ensure_base" not in _src
+          and "COALESCE(beginning_stock, 0) AS base" in _src, "core/ledger.py")
     # 结账只回写期初: 写 month_inbound 等于把"结账月"的量塞进"当月"字段,
     #   下个月页面就会显示上个月的入/出(线上实证: 11 月页出现 10 月的 357,637/233,985)
     _ap = _src.split("def _apply_to_inventory")[1].split("def freeze_batches")[0]

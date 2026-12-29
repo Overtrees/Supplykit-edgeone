@@ -18,6 +18,7 @@ from core.clock import now_cn, month_bounds_cn
 OWN_WT = "own"
 STATUS_BOOTSTRAP = "bootstrap"   # 尚未结过账: 起算日为空 → 重算走全期(首次建账)
 STATUS_CLOSED = "closed"         # 该账期已结, begin_date = 该期 1 号
+STATUS_BLOCKED = "blocked"       # 该账期结账被体检/链条拒绝, period 记的是被拒账期, 不是已结账期
 # 结账容差: 流水最后一天与账期末尾相差不超过 N 天视为"导全"(月末两天常无出入库)
 CLOSE_TOLERANCE_DAYS = 2
 
@@ -123,6 +124,29 @@ def state_get(channel, warehouse_type=OWN_WT):
             "reason": "", "rows": 0, "closed_at": ""}
 
 
+def state_presentation(st):
+    """账期状态 → 对外呈现字段(单一真源, 路由层不许再自行拼)。
+
+    ledger_state.period 的语义随 status 变: closed 时是已结账期, blocked 时是
+    被拒账期(链条判断靠它防跳期), bootstrap 时为空。closed_at 同理: _set_state
+    每次写状态都刷 NOW(), blocked 时它是被拒时刻, 不是结账时刻。呈现层若无条件
+    把 period 命名 closed_period 输出, 读数方会把被拒月份读成"已结到该月"
+    (2026-12-29 审计实证: 11 月 blocked, status 却报 closed_period=2026-11)。
+    故 closed_* 只在真结账时给值, 被拒账期单列 blocked_period, 原始状态
+    state_status/state_period 一并下发供读数方自判。
+    """
+    st = st or {}
+    status = str(st.get("status") or STATUS_BOOTSTRAP)
+    period = str(st.get("period") or "")
+    return {
+        "state_status": status,
+        "state_period": period,
+        "closed_period": period if status == STATUS_CLOSED else "",
+        "blocked_period": period if status == STATUS_BLOCKED else "",
+        "closed_at": str(st.get("closed_at") or "") if status == STATUS_CLOSED else "",
+    }
+
+
 def begin_date(channel, warehouse_type=OWN_WT):
     """重算窗口下界(含)。'' = 尚未建账 → 不限日期(首次建账走全期)
 
@@ -212,21 +236,6 @@ def _flow_agg(table, date_col, period, channel, wh_types):
     return out
 
 
-def _ensure_base(channel, warehouse_type):
-    """固化建账基线: 把当前 beginning_stock 抄进 ledger_base(仅对 NULL 行, 只做一次)
-
-    时机必须在 ``_apply_to_inventory`` 之前 —— 该函数会把 beginning_stock 回写成
-    "当期期初", 一旦被写就再也分不清"基线"和"某个已结转账期的期初"。
-    固化语义: ledger_base = **首次结账前**的 beginning_stock(系统恒等式
-    `可用 = 期初 + Σ全期流水` 里的那个基线), 此后结账只读它, 与 beginning_stock 解耦。
-
-    这解决的是"重跑结账不幂等": 没有它, 第二次结账会把已结转的期初又当基线叠一遍。
-    """
-    execute("UPDATE inventory SET ledger_base=beginning_stock WHERE channel=%s AND warehouse_type=%s "
-            "AND ledger_base IS NULL AND (deleted_at IS NULL OR deleted_at='')",
-            [channel, warehouse_type])
-
-
 def _net_before(channel, warehouse_type, start):
     """账期起点**之前**的累计净流水(入 − 出), key = (sku, 69码, 仓)
 
@@ -257,16 +266,42 @@ def _pick(agg, sku, bc, wh, wt):
     return agg.get((sku, bc, wh, ""), 0)
 
 
-def build_rows(period, channel, warehouse_type=OWN_WT):
-    """算出该账期每一行的 期初/入/出/期末(不写库), 供 dry-run 与结账共用
+def decide_begin_source(prev_keys, same_keys, inv_keys):
+    """期初来源整月单源判定(纯函数): 返回 (source, missing_rows)
 
-    期初来源, 按优先级:
-      ① 上月已结账 → 直接取 inventory_month 的 end_qty(结转, 会计等价)
-      ② 本期已落过账期行(重结/补跑) → 取该期自己的 begin_qty。
-         期初是外部给定的事实, 重算改不了它; 拿回来用才能保证**重跑幂等**,
-         否则第二次结账会拿已被回写的 beginning_stock 当基线再叠一遍净流水。
-      ③ 首次建账(既无上期、也无本期) → ledger_base(流水起点之前的基线)
-         **+ 基线之后到账期起点之前的净流水**。少了后半段, 期初会低估一整段历史。
+    设计锚点(0002): 期初只有一个来源——上月期末转结。账期行部分缺失时
+    不许逐行混源(有行取转结、缺行取基线+0 静默拼), 整月退到同一来源并
+    显式标记: prev 部分缺失 → computed_partial_prev, same 部分缺失 →
+    computed_partial_same, 两者皆无 → computed(首建现算, 显式标记不冒充转结)。
+    """
+    inv = set(inv_keys)
+    if prev_keys:
+        missing = len(inv - set(prev_keys))
+        return ("carryover", 0) if missing == 0 else ("computed_partial_prev", missing)
+    if same_keys:
+        missing = len(inv - set(same_keys))
+        return ("stored", 0) if missing == 0 else ("computed_partial_same", missing)
+    return "computed", 0
+
+
+def blocked_begin_date(st):
+    """结账被拒时保留的 begin_date: blocked 只记被拒账期与原因, 不得抹空
+    起算日——真结过账后抹空会让可用窗口退回全期、与已回写的期初双算。"""
+    return str((st or {}).get("begin_date") or "")
+
+
+def build_rows(period, channel, warehouse_type=OWN_WT):
+    """算出该账期每一行的 期初/入/出/期末(**真只读, 不写库**), 供 dry-run 与结账共用
+
+    期初整月单源(decide_begin_source):
+      carryover  上月账期行齐全 → inventory_month 上期 end_qty 转结(会计等价)
+      stored     本期账期行齐全(重结/补跑) → 本期已存 begin_qty(重跑幂等)
+      computed*  无/部分账期行 → 基线现算 = beginning_stock + 账期前净流水,
+                 显式标记现算来源, 不冒充转结; 部分缺失整月同源不逐行混。
+    基线单源 = beginning_stock(可用重算同列): 原 ledger_base 冻结副本已退役
+    (2026-12-29 §15.248: 校准/导入只改 beginning_stock、冻结列不跟随, 两轨
+    基线差 480; 存量差对齐到 beginning_stock——它是可用轨真值, 校准/导入是
+    事实变更, 冻结列只是过期抄本)。实盘校准(adj)仍逐行覆盖, 那是设计层。
     """
     start, _end = period_bounds(period)
     prev = shift_period(period, -1)
@@ -279,7 +314,6 @@ def build_rows(period, channel, warehouse_type=OWN_WT):
                        [prev, channel, warehouse_type]) or []:
             prev_end[(str(r.get("sku") or ""), str(r.get("barcode") or ""),
                       str(r.get("warehouse") or ""))] = int(r.get("end_qty") or 0)
-    # ② 本期已落过账期行(重结/补跑): 期初直接用该期自己的 begin_qty
     same_begin = {}
     if not prev_end:
         for r in query("SELECT sku, barcode, warehouse, begin_qty FROM inventory_month "
@@ -287,37 +321,31 @@ def build_rows(period, channel, warehouse_type=OWN_WT):
                        [period, channel, warehouse_type]) or []:
             same_begin[(str(r.get("sku") or ""), str(r.get("barcode") or ""),
                         str(r.get("warehouse") or ""))] = int(r.get("begin_qty") or 0)
-    # ③ 首次建账(既无上期、也无本期): 期初 = 基线 + 基线之后、账期之前的净流水
-    boot_net = {} if (prev_end or same_begin) else _net_before(channel, warehouse_type, start)
-    if boot_net:
-        _ensure_base(channel, warehouse_type)     # 必须在回写 beginning_stock 之前
+    inv_rows = query("SELECT id, sku, COALESCE(barcode,'') AS bc, warehouse, "
+                     "COALESCE(beginning_stock, 0) AS base FROM inventory "
+                     "WHERE channel=%s AND warehouse_type=%s "
+                     "AND (deleted_at IS NULL OR deleted_at='')",
+                     [channel, warehouse_type]) or []
+    inv_keys = [(str(r.get("sku") or ""), str(r.get("bc") or ""),
+                 str(r.get("warehouse") or "")) for r in inv_rows]
+    source, missing = decide_begin_source(prev_end.keys(), same_begin.keys(), inv_keys)
+    boot_net = _net_before(channel, warehouse_type, start) if source.startswith("computed") else {}
     # ⓪ 本期期初被实盘校准过 → 校准值优先(2026-11-05 用户定案: 实盘是最终量)
-    #   优先级高于"上月结转": 月末盘库后又在 1~3 号补盘, 结转值已经不是事实。
-    #   校准只在窗口内发生, 且只对当前进行中的账期生效(见 core/ledger_adj)。
     try:
         from core.ledger_adj import begin_map as _begin_map
         adj_beg = _begin_map(period, channel, warehouse_type)
     except Exception:
         adj_beg = {}
     rows = []
-    for r in query("SELECT id, sku, COALESCE(barcode,'') AS bc, warehouse, "
-                   "COALESCE(ledger_base, beginning_stock, 0) AS base FROM inventory "
-                   "WHERE channel=%s AND warehouse_type=%s "
-                   "AND (deleted_at IS NULL OR deleted_at='')",
-                   [channel, warehouse_type]) or []:
-        sku = str(r.get("sku") or "")
-        bc = str(r.get("bc") or "")
-        wh = str(r.get("warehouse") or "")
-        k3 = (sku, bc, wh)
-        # 期初只从四处取: 实盘校准 / 上期期末 / 本期已存的期初 / (建账基线 + 账期之前的净流水)。
-        #   **不读 beginning_stock** —— 它被结账回写成"当期期初", 重跑会互相污染。
+    for r, k3 in zip(inv_rows, inv_keys):
+        sku, bc, wh = k3
         if k3 in adj_beg:
             beg = adj_beg[k3]
             src = "import"
-        elif k3 in prev_end:
+        elif source == "carryover":
             beg = prev_end[k3]
             src = "derived"
-        elif k3 in same_begin:
+        elif source == "stored":
             beg = same_begin[k3]
             src = "derived"
         else:
@@ -328,9 +356,9 @@ def build_rows(period, channel, warehouse_type=OWN_WT):
         rows.append({"id": r.get("id"), "sku": sku, "barcode": bc, "warehouse": wh,
                      "begin": beg, "in": mi, "out": mo, "end": beg + mi - mo,
                      "src": src})
-    # 流水有、库存无(空码/仓名不一致)的行: 不静默吞掉, 单独统计给对账用
     orphan = _orphan_count(ins, outs, rows)
     return {"period": period, "start": start, "rows": rows, "orphan": orphan,
+            "begin_source": source, "begin_missing_rows": missing,
             "beg": sum(x["begin"] for x in rows), "in": sum(x["in"] for x in rows),
             "out": sum(x["out"] for x in rows), "end": sum(x["end"] for x in rows)}
 
@@ -412,7 +440,8 @@ def close_period(period, channel, warehouse_type=OWN_WT, force=False):
     if not force:
         ok, why = close_check(period, channel, warehouse_type)
         if not ok:
-            _set_state(channel, warehouse_type, period, "blocked", "", why)
+            _set_state(channel, warehouse_type, period, STATUS_BLOCKED,
+                       blocked_begin_date(state_get(channel, warehouse_type)), why)
             return {"ok": False, "period": period, "reason": why}
     # 链条完整性: 除首期(bootstrap)外, 只能结"当前生效账期的下一期", 或重结当期本身。
     #   跳过中间月份去结后面那期, 期初会静默取到更早的基线 —— 数错得毫无征兆,
@@ -423,7 +452,8 @@ def close_period(period, channel, warehouse_type=OWN_WT, force=False):
     _p0 = st.get("period") or ""
     if _p0 and _p0 != prev and _p0 != period:
         why = "上月(%s)尚未结账, 请先结上月再结 %s" % (prev, period)
-        _set_state(channel, warehouse_type, period, "blocked", "", why)
+        _set_state(channel, warehouse_type, period, STATUS_BLOCKED,
+                   blocked_begin_date(st), why)
         return {"ok": False, "period": period, "reason": why}
     data = build_rows(period, channel, warehouse_type)
     rows = data["rows"]

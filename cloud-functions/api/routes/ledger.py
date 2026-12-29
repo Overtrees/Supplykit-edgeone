@@ -12,8 +12,8 @@ from fastapi import APIRouter
 from db import query
 from routes.common import ok, fail, traced, try_err
 from core.ledger import (period_of, shift_period, period_bounds, period_days,
-                         elapsed_days, state_get, close_check, close_period,
-                         reclose, build_rows, current_period)
+                         elapsed_days, state_get, state_presentation, close_check,
+                         close_period, reclose, build_rows, current_period)
 
 router = APIRouter(tags=["ledger"])
 
@@ -49,8 +49,12 @@ def ledger_status(channel: str = "jd"):
             #   否则是进行中(open)。原样返回 st.status 会出现「period=2026-11 + closed」——
             #   那个 closed 指的是 2026-10, 读的人会以为 11 月已结(2026-11-05 实测踩到)。
             "status": (st.get("status") if st.get("period") == cur else "open"),
-            "begin_date": st.get("begin_date"), "closed_period": st.get("period"),
-            "reason": st.get("reason"), "closed_at": st.get("closed_at"),
+            "begin_date": st.get("begin_date"),
+            # closed_period/closed_at 只在真结账时给值, blocked 的 period 是被拒账期
+            #   不是已结账期 —— 呈现口径单源在 core.ledger.state_presentation,
+            #   这里不许再把 st.period 直接命名 closed_* 输出(2026-12-29 审计)。
+            **state_presentation(st),
+            "reason": st.get("reason"),
             "days": elapsed_days(cur), "month_days": period_days(cur),
             "is_open": cur == period_of(),
             "target_period": target, "target_ready": ready, "target_reason": why,
@@ -81,6 +85,10 @@ def ledger_preview(channel: str = "jd", period: str = "", warehouse_type: str = 
     return ok({"period": p, "start": a, "end": b, "rows": len(data["rows"]),
                "begin": data["beg"], "in": data["in"], "out": data["out"], "end": data["end"],
                "orphan": data["orphan"], "available_now": avail,
+               # 期初来源整月单源显式标记: carryover 转结 / stored 本期已存 /
+               #   computed* 现算(不冒充转结), missing 为部分缺失行数
+               "begin_source": data.get("begin_source"),
+               "begin_missing_rows": data.get("begin_missing_rows"),
                "diff": data["end"] - avail, "days": period_days(p)})
 
 
