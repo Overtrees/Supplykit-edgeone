@@ -1119,10 +1119,16 @@ export default function App() {
             key={page}
           >
             {degraded && (
-              <div className="app-degraded-banner" role="alert">
-                <strong>{t('app.degraded_title')}</strong>
-                <span>{t('app.degraded_desc')}</span>
-              </div>
+              <>
+                <div className="app-degraded-banner-space" aria-hidden="true">
+                  <strong>{t('app.degraded_title')}</strong>
+                  <span>{t('app.degraded_desc')}</span>
+                </div>
+                <div className="app-degraded-banner" role="alert">
+                  <strong>{t('app.degraded_title')}</strong>
+                  <span>{t('app.degraded_desc')}</span>
+                </div>
+              </>
             )}
             {renderPage(page)}
           </main>
