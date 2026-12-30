@@ -34,7 +34,8 @@ from datetime import datetime, timedelta, timezone
 import db as _db
 
 _ORDERS = []
-_NOW = datetime.now(timezone.utc)
+from core.clock import now_cn as _now_cn0
+_NOW = _now_cn0()  # 业务日期=北京时间, 造数须与算法 now_cn 同口径(UTC 造数凌晨差一天)
 for k in range(60):
     d = (_NOW - timedelta(days=k)).strftime("%Y-%m-%d")
     _ORDERS.append({"d": d, "order_status": "已完成", "store": "自营旗舰店", "g": 100.0, "sub": 5.0, "cnt": 2})
@@ -953,7 +954,8 @@ except Exception as _te_e:
 # ── 核心算法单测: 日销稀疏收缩 + 3σ 非零日统计(2026-10-07 补货日销全 0 根因防复发) ──
 from biz.sales import calc_sales_multi
 from datetime import datetime as _dt4, timedelta as _td4, timezone as _tz4
-_now4 = _dt4.now(_tz4.utc)
+from core.clock import now_cn as _now_cn4
+_now4 = _now_cn4()
 
 def _mk_daily(sales_days):
     """sales_days: [(days_ago, qty)] → {date: qty}"""
@@ -1898,8 +1900,8 @@ try:
           _norm_day("abc") == "" and _norm_day("2026-11") == ""
           and _norm_day("2026-11-01 10:00:00") == "2026-11-01", "")
 
-    _oday = (_dt4.now(_tz4.utc) - _td4(days=AGG_WINDOW_DAYS + 5)).strftime("%Y-%m-%d")
-    _nday = (_dt4.now(_tz4.utc) - _td4(days=1)).strftime("%Y-%m-%d")
+    _oday = (_now_cn4() - _td4(days=AGG_WINDOW_DAYS + 5)).strftime("%Y-%m-%d")
+    _nday = (_now_cn4() - _td4(days=1)).strftime("%Y-%m-%d")
     _MARKED.clear()
     _n = mark_agg_days("jd", [_nday, _oday, "bad", _nday], reason="t")
     check("S2-2 mark 去重 + 丢掉窗口外日期 + 拒绝脏值",
