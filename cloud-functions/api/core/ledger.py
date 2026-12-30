@@ -1,4 +1,4 @@
-"""账期(月结)核心: 期初结转 / 结账 / 批次月初余额切片
+"""账期(月结)核心: 期初结转 / 结账 / 批次月初余额月末时点重建
 
 口径(2026-11-04 用户定案, 甲方案):
   · 本月期初 = 上月期末(月末 23:59:59 的结存) —— 会计等价, 不是反推
@@ -408,31 +408,146 @@ def _apply_to_inventory(rows):
 
 
 def freeze_batches(period_next, channel, warehouse_type=OWN_WT):
-    """把当前 batches 余额切片存进下期 batch_opening(带日期), 供下月批次池起算
+    """按结账期**月末时点**重建下期 batch_opening(带日期), 供下月批次池起算
 
-    必须 **GROUP BY 聚合**: batches 以自增 id 为主键, 同一批次键(同 SKU/仓/生产日/到期日)
-    允许存在多行(每次入库一行), 而 batch_opening 以批次键为主键。直接 SELECT 搬运会撞
-    PRIMARY(线上实证 1062, 2026-11-05: 78 组重复/多 118 行)。语义上同日期同效期的多行
-    本就是一个批次余额, 相加即正确, 也不影响 FEFO(同键批次顺序等价)。
+    旧实现切执行时刻的 batches 当前余额(2026-12-30 §15.250 根治): 设计假设次月
+    1 号准时结账, 迟结(如 11 月账 12-29 补结)时切片含下月入/出流水, 与期初的
+    月末口径错位——下月流水在批次轨被算两遍(月初池含它, 重建又叠一次)。
+
+    现按真实批次流水重建月末池, 与执行时刻无关(迟结 ≡ 准时结):
+      · 池起点 = batch_opening[结账期](月初余额, 实盘校准已由 ledger_adj 同步
+        调整该表, 故 Σ池起点 = 结账期期初);
+      · 首建(从未结账、无月初池、无校准)无 batch_opening 可用 → beginning_stock
+        无日期期初为起点, 流水窗口放宽到月末之前全期——与 build_rows 的 computed
+        期初(基线 + 账期前净流水)同源, 账期前批次构成来自真实入库行, 不拿期初
+        数值反推凑批次;
+      · 叠加窗口 [月初, 下月初) 入库批次, 出库按既有分配机制扣减
+        (routes.cleanse_write._allocate_to_batches: 精确优先 + FEFO/FIFO 降级,
+        与 _rebuild_own_batches 同一机制不复制第二套), 余量聚合写入下期。
+    准时结等价性: 准时结时 batches 本就是 _rebuild_own_batches(begin_date=月初)
+    的产物(同池起点 + 同窗口流水 + 同分配), 本函数重算同一池, 聚合后与旧切片
+    逐键相等; 迟结时旧切片多含下月流水, 本函数窗口右开到下月初, 天然排除。
+    Σ余量 = 期初 + 窗口入 − 窗口出 = 结账期末, 月初批次轨与库存轨两轨相等
+    (超卖/负批次等异常形态与重建同口径暴露, 不在此另行抹平)。
+    来源判定整月单源: 有月初池行 / 已建账(state.period 非空, 月初池可 legit
+    为空) / 本期有实盘校准 → 认 batch_opening[结账期]; 皆无才是首建基线路径。
     """
-    if not period_next:
+    period = shift_period(period_next, -1)
+    if not period_next or not period:
         return 0
+    from routes.cleanse_write import _allocate_to_batches
+    start, end_x = period_bounds_excl(period)
+    opening = query("SELECT sku, COALESCE(barcode,'') AS bc, warehouse, "
+                    "COALESCE(prod_date,'') AS pd, COALESCE(exp_date,'') AS ed, qty "
+                    "FROM batch_opening WHERE period=%s AND channel=%s AND warehouse_type=%s",
+                    [period, channel, warehouse_type]) or []
+    try:
+        adj = one("SELECT COUNT(*) AS c FROM ledger_begin_adj "
+                  "WHERE period=%s AND channel=%s AND warehouse_type=%s",
+                  [period, channel, warehouse_type]) or {}
+    except Exception:
+        adj = {}   # 校准表未就绪等价于无校准, 与 begin_map 的降级口径一致
+    use_opening = bool(opening) or bool(state_get(channel, warehouse_type).get("period")) \
+        or int(adj.get("c") or 0) > 0
+    # 期初基线(首建池起点) + 库存仓集合; 与 _rebuild_own_batches 同口径不滤 deleted
+    beg_map = {}
+    for r in query("SELECT sku, COALESCE(barcode,'') AS bc, warehouse, "
+                   "COALESCE(beginning_stock,0) AS b FROM inventory "
+                   "WHERE channel=%s AND warehouse_type=%s",
+                   [channel, warehouse_type]) or []:
+        beg_map[(str(r.get("sku") or ""), str(r.get("bc") or ""),
+                 str(r.get("warehouse") or ""))] = int(r.get("b") or 0)
+    # 入库批次行: 窗口右开到下月初(迟结不含下月流水); 首建放宽下界收账期前批次。
+    #   仓过滤与重建同源: 只认库存表里自有仓的仓名, 流水挂在不存在仓上不进池。
+    _lo_in = " AND inbound_date >= %s" if use_opening else ""
+    _lo_out = " AND outbound_date >= %s" if use_opening else ""
+    ins = query("SELECT sku, barcode, warehouse, prod_date, exp_date, quantity "
+                "FROM inbound_records WHERE channel=%s "
+                "AND (COALESCE(warehouse_type,'')='' OR warehouse_type=%s)" + _lo_in +
+                " AND inbound_date < %s "
+                "AND warehouse IN (SELECT DISTINCT warehouse FROM inventory "
+                "WHERE channel=%s AND warehouse_type=%s) "
+                "ORDER BY CASE WHEN prod_date='' THEN 1 ELSE 0 END, prod_date, id",
+                [channel, warehouse_type] + ([start] if use_opening else [])
+                + [end_x, channel, warehouse_type]) or []
+    outs_exact, outs_noexp = {}, {}
+    for r in query("SELECT sku, barcode, warehouse, prod_date, exp_date, "
+                   "SUM(quantity) AS q FROM outbound_records WHERE channel=%s "
+                   "AND (COALESCE(warehouse_type,'')='' OR warehouse_type=%s)" + _lo_out +
+                   " AND outbound_date < %s "
+                   "GROUP BY sku, barcode, warehouse, prod_date, exp_date",
+                   [channel, warehouse_type] + ([start] if use_opening else [])
+                   + [end_x]) or []:
+        gk = (str(r.get("sku") or ""), str(r.get("barcode") or "").strip(),
+              str(r.get("warehouse") or "").strip())
+        pd, ed = str(r.get("prod_date") or "")[:10], str(r.get("exp_date") or "")[:10]
+        if pd or ed:
+            d = outs_exact.setdefault(gk, {})
+            d[(pd, ed)] = d.get((pd, ed), 0) + int(r.get("q") or 0)
+        else:
+            outs_noexp[gk] = outs_noexp.get(gk, 0) + int(r.get("q") or 0)
+    # 是否做效期管理(按渠道取, '' 渠道历史行排前、渠道行覆盖, 与重建同语义)
+    em_map = {}
+    for r in query("SELECT sku, COALESCE(expiry_managed,'') AS em FROM products "
+                   "WHERE channel=%s OR COALESCE(channel,'')='' ORDER BY channel",
+                   [channel]) or []:
+        em_map[str(r.get("sku") or "")] = str(r.get("em") or "")
+    open_map = {}
+    for r in opening:
+        open_map.setdefault((str(r.get("sku") or ""), str(r.get("bc") or ""),
+                             str(r.get("warehouse") or "")), []).append(
+            {"quantity": int(r.get("qty") or 0), "prod_date": str(r.get("pd") or ""),
+             "exp_date": str(r.get("ed") or ""), "_opening": True})
+    by_key = {}
+    for r in ins:
+        by_key.setdefault((str(r.get("sku") or ""),
+                           str(r.get("barcode") or "").strip(),
+                           str(r.get("warehouse") or "")), []).append(
+            {"quantity": int(r.get("quantity") or 0),
+             "prod_date": str(r.get("prod_date") or ""),
+             "exp_date": str(r.get("exp_date") or "")})
+    for k, b0 in beg_map.items():
+        if b0 > 0:
+            by_key.setdefault(k, [])
+    for k in open_map:
+        by_key.setdefault(k, [])
+    # 余量按批次键聚合: batch_opening 以批次键为主键, 同键多行(多次入库)相加
+    #   即一个批次余额, 不聚合会撞 PRIMARY(2026-11-05 线上 1062 实证)。
+    agg = {}
+    for (sk, bc, wh), rows in by_key.items():
+        pool = []
+        if use_opening:
+            pool.extend(open_map.get((sk, bc, wh), []))
+        elif beg_map.get((sk, bc, wh), 0) > 0:
+            pool.append({"quantity": beg_map[(sk, bc, wh)], "prod_date": "",
+                         "exp_date": "", "_opening": True})
+        pool.extend(rows)
+        exact = outs_exact.get((sk, bc, wh)) or {}
+        nb = outs_noexp.get((sk, bc, wh), 0)
+        if em_map.get(sk, "") == "no":
+            _allocate_to_batches(pool, {}, sum(exact.values()) + nb, mode="fifo")
+        else:
+            _allocate_to_batches(pool, exact, nb)
+        for r in pool:
+            qty = int(r.get("quantity") or 0)
+            if qty > 0:
+                nodate = em_map.get(sk, "") == "no"
+                k = (sk, bc, wh, "" if nodate else str(r.get("prod_date") or "")[:10],
+                     "" if nodate else str(r.get("exp_date") or "")[:10])
+                agg[k] = agg.get(k, 0) + qty
     execute("DELETE FROM batch_opening WHERE period=%s AND channel=%s AND warehouse_type=%s",
             [period_next, channel, warehouse_type])
-    execute("INSERT INTO batch_opening(period, channel, warehouse_type, sku, barcode, warehouse, "
-            "prod_date, exp_date, qty) "
-            "SELECT %s, channel, warehouse_type, sku, COALESCE(barcode,'') AS bc, warehouse, "
-            "COALESCE(prod_date,'') AS pd, COALESCE(exp_date,'') AS ed, SUM(qty) AS q FROM batches "
-            "WHERE channel=%s AND warehouse_type=%s AND qty > 0 "
-            "GROUP BY channel, warehouse_type, sku, bc, warehouse, pd, ed",
-            [period_next, channel, warehouse_type])
-    row = one("SELECT COUNT(*) AS c FROM batch_opening WHERE period=%s AND channel=%s "
-              "AND warehouse_type=%s", [period_next, channel, warehouse_type]) or {}
-    return int(row.get("c") or 0)
+    args = [(period_next, channel, warehouse_type, sk, bc, wh, pd, ed, q)
+            for (sk, bc, wh, pd, ed), q in sorted(agg.items())]
+    for j in range(0, len(args), 5000):
+        executemany("INSERT INTO batch_opening(period, channel, warehouse_type, sku, "
+                    "barcode, warehouse, prod_date, exp_date, qty) "
+                    "VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s)", args[j:j + 5000])
+    return len(args)
 
 
 def close_period(period, channel, warehouse_type=OWN_WT, force=False):
-    """结一个账期: 体检 → 算 → 写账期 → 回写库存 → 切片批次 → 记账期状态
+    """结一个账期: 体检 → 算 → 写账期 → 月末时点重建批次月初池 → 回写库存 → 记账期状态
 
     force=True 跳过体检(补结历史用), 但 reason 里仍写明"强制"。
     返回 dict: ok / reason / period / rows / beg / in / out / end / batches
@@ -459,7 +574,7 @@ def close_period(period, channel, warehouse_type=OWN_WT, force=False):
     rows = data["rows"]
     nxt = shift_period(period, 1)
     # 顺序有意为之(2026-11-05 线上事故后调整): 先写两张**新表**(幂等可重跑),
-    #   最后才改现有 inventory。切片曾因主键冲突失败, 而当时 inventory 的期初已被
+    #   最后才改现有 inventory。批次冻结曾因主键冲突失败, 而当时 inventory 的期初已被
     #   回写 —— 界面数字变了、账期却没结, 属于最难查的中间态。改序后同一故障只需重跑。
     n = _write_month(period, channel, warehouse_type, rows)
     nb = freeze_batches(nxt, channel, warehouse_type)

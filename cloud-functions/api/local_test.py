@@ -3355,11 +3355,13 @@ try:
           "execute(" not in _br_src and "executemany(" not in _br_src, "core/ledger.py")
     check("账期: blocked 两处写状态都走 blocked_begin_date 保留起算日",
           _src.count("blocked_begin_date(") >= 3, "core/ledger.py")
-    # 切片必须聚合: batches 以自增 id 为主键(同批次键可多行), batch_opening 以批次键为主键,
-    #   直接 SELECT 搬运必撞 1062(线上实证 78 组重复)
-    check("账期: 批次切片 GROUP BY 聚合(否则撞 batch_opening 主键)",
-          "GROUP BY channel, warehouse_type, sku, bc, warehouse, pd, ed" in _src
-          and "SUM(qty) AS q FROM batches" in _src, "core/ledger.py")
+    # §15.250 根治: freeze 不再切执行时刻 batches(迟结含下月流水), 按结账期月末
+    #   时点从真实批次流水重建; 旧「切片 GROUP BY 聚合」断言随机制退役改判——
+    #   聚合仍在(同批次键多行相加防 1062), 行为由下方迟结/准时结等价格锁定。
+    _fz = _src.split("def freeze_batches")[1].split("def close_period")[0]
+    check("账期: freeze 按月末时点重建, 不读 batches 当前余额",
+          "FROM batches" not in _fz and "_allocate_to_batches" in _fz
+          and "batch_opening WHERE period=%s" in _fz, "core/ledger.py")
     # 重跑幂等: 期初优先取该期已存的 begin_qty, 而不是拿被回写过的 beginning_stock 再叠
     check("账期: 重结同期期初取自己已存的 begin_qty(重跑幂等)",
           "same_begin" in _src and "begin_qty FROM inventory_month" in _src, "core/ledger.py")
@@ -3447,6 +3449,97 @@ try:
     check("账期: edgeone.json 的 schedules 未超 10 条上限",
           len(json.load(open("../../edgeone.json")).get("schedules") or []) <= 10,
           str(len(json.load(open("../../edgeone.json")).get("schedules") or [])))
+    # §15.250 行为格: freeze 月末时点重建——迟结(含下月流水)与准时结月初池相等,
+    #   且 Σ池 = 结账期末(月初两轨相等)。fake 按 SQL 窗口参数过滤流水, 模拟真库;
+    #   下月流水若漏进池, 池构成/Σ立刻不等(负对照内含)。
+    import core.ledger as _led
+    _fz_open = [
+        {"sku": "S1", "bc": "69-1", "warehouse": "W1", "pd": "2026-08-01", "ed": "2027-08-01", "qty": 100},
+        {"sku": "S1", "bc": "69-1", "warehouse": "W1", "pd": "2026-09-01", "ed": "2027-09-01", "qty": 50},
+        {"sku": "S2", "bc": "69-2", "warehouse": "W1", "pd": "2026-01-01", "ed": "2027-01-01", "qty": 40}]
+    _fz_ins = [  # (日期, sku, bc, pd, ed, qty)
+        ("2026-11-10", "S1", "69-1", "2026-10-01", "2027-10-01", 30),
+        ("2026-11-11", "S2", "69-2", "2026-02-01", "2027-02-01", 10),
+        ("2026-12-05", "S1", "69-1", "2026-11-01", "2027-11-01", 999)]   # 下月入库(迟结才有)
+    _fz_out = [
+        ("2026-11-15", "S1", "69-1", "2026-08-01", "2027-08-01", 60),    # 精确批次出库
+        ("2026-11-16", "S1", "69-1", "", "", 20),                        # 未填批次 → FEFO
+        ("2026-11-17", "S2", "69-2", "", "", 45),                        # 不做效期 → FIFO
+        ("2026-12-06", "S1", "69-1", "2026-08-01", "2027-08-01", 100),   # 下月出库(迟结才有)
+        ("2026-12-07", "S1", "69-1", "", "", 500)]
+
+    def _fz_run(with_next_month, opening, state_period, beg, ins, out):
+        cap = {"ins_args": [], "del": 0}
+        _ins = [r for r in ins if with_next_month or r[0] < "2026-12-01"]
+        _out = [r for r in out if with_next_month or r[0] < "2026-12-01"]
+
+        def _win(rows, params):
+            ds = [p for p in params if isinstance(p, str) and len(p) == 10 and p[4] == "-"]
+            lo = ds[0] if len(ds) > 1 else ""
+            hi = ds[-1]
+            return [r for r in rows if (not lo or r[0] >= lo) and r[0] < hi]
+
+        def q(sql, params=None):
+            params = list(params or [])
+            if "FROM batch_opening" in sql:
+                return list(opening)
+            if "FROM inventory" in sql and "beginning_stock" in sql:
+                return [{"sku": k[0], "bc": k[1], "warehouse": k[2], "b": v}
+                        for k, v in beg.items()]
+            if "FROM inbound_records" in sql:
+                return [{"sku": r[1], "barcode": r[2], "warehouse": "W1",
+                         "prod_date": r[3], "exp_date": r[4], "quantity": r[5]}
+                        for r in _win(_ins, params)]
+            if "FROM outbound_records" in sql:
+                return [{"sku": r[1], "barcode": r[2], "warehouse": "W1",
+                         "prod_date": r[3], "exp_date": r[4], "q": r[5]}
+                        for r in _win(_out, params)]
+            if "FROM products" in sql:
+                return [{"sku": "S2", "em": "no"}, {"sku": "S1", "em": "yes"}]
+            return []
+
+        def one_(sql, params=None):
+            if "FROM ledger_state" in sql:
+                return {"period": state_period, "status": "closed" if state_period else "bootstrap",
+                        "begin_date": "2026-11-01" if state_period else "",
+                        "reason": "", "rows_count": 0, "closed_at": ""}
+            return {"c": 0}
+        saved = (_led.query, _led.one, _led.execute, _led.executemany)
+        _led.query, _led.one = _A(q), _A(one_)
+        _led.execute = _A(lambda sql, params=None: cap.__setitem__("del", cap["del"] + 1))
+        _led.executemany = _A(lambda sql, seq: cap["ins_args"].extend(seq))
+        try:
+            n = _led.freeze_batches("2026-12", "jd", "own")
+        finally:
+            _led.query, _led.one, _led.execute, _led.executemany = saved
+        pool = {(a[3], a[4], a[5], a[6], a[7]): a[8] for a in cap["ins_args"]}
+        return n, pool
+    _beg = {("S1", "69-1", "W1"): 150, ("S2", "69-2", "W1"): 40}
+    _n_on, _pool_on = _fz_run(False, _fz_open, "2026-10", _beg, _fz_ins, _fz_out)
+    _n_late, _pool_late = _fz_run(True, _fz_open, "2026-10", _beg, _fz_ins, _fz_out)
+    check("账期: freeze 迟结(含下月流水)月初池与准时结相等",
+          _pool_late == _pool_on and _n_late == _n_on == len(_pool_on),
+          (_pool_on, _pool_late))
+    check("账期: freeze 月初池构成=月末真实批次(精确+FEFO/FIFO 分配)",
+          _pool_on == {("S1", "69-1", "W1", "2026-08-01", "2027-08-01"): 20,
+                       ("S1", "69-1", "W1", "2026-09-01", "2027-09-01"): 50,
+                       ("S1", "69-1", "W1", "2026-10-01", "2027-10-01"): 30,
+                       ("S2", "69-2", "W1", "", ""): 5}, str(_pool_on))
+    # 期末 = 期初(150+40) + 11月入(30+10) − 11月出(60+20+45) = 105
+    check("账期: freeze 月初两轨相等(Σ批次池 = 结账期末)",
+          sum(_pool_late.values()) == 105, str(sum(_pool_late.values())))
+    # 首建: 无月初池 → beginning_stock 基线 + 账期前真实批次流水(构成不反推)
+    _n_b, _pool_b = _fz_run(True, [], "", {("S3", "69-3", "W1"): 10},
+                            [("2026-10-05", "S3", "69-3", "2026-07-01", "2027-07-01", 50),
+                             ("2026-11-05", "S3", "69-3", "2026-10-01", "2027-10-01", 10),
+                             ("2026-12-05", "S3", "69-3", "2026-11-01", "2027-11-01", 777)],
+                            [("2026-10-20", "S3", "69-3", "", "", 15),
+                             ("2026-11-20", "S3", "69-3", "", "", 5),
+                             ("2026-12-20", "S3", "69-3", "", "", 300)])
+    check("账期: freeze 首建池=基线+账期前批次, Σ=期末(45+10−5)",
+          _pool_b == {("S3", "69-3", "W1", "2026-07-01", "2027-07-01"): 40,
+                      ("S3", "69-3", "W1", "2026-10-01", "2027-10-01"): 10}
+          and sum(_pool_b.values()) == 50, str(_pool_b))
 except Exception as _e25:
     check("账期用例无异常", False, str(_e25)[:200])
 

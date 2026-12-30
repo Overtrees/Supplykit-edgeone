@@ -619,7 +619,7 @@ _TABLES = {
         "as_of CHAR(10) DEFAULT '', updated_at DATETIME DEFAULT CURRENT_TIMESTAMP, "
         "UNIQUE KEY uq_inv_month (period, channel, warehouse_type, sku, barcode, warehouse))"
     ),
-    # batch_opening: 批次月初余额(**带日期**)。结账时从 batches 整表切片 —— 少了它, 上月批次
+    # batch_opening: 批次月初余额(**带日期**)。结账时按月末时点从真实批次流水重建(§15.250) —— 少了它, 上月批次
     #   到本月就退化成"无日期期初批次", 指定批次出库全部命中不了, 只能降级 FIFO
     "batch_opening": (
         "CREATE TABLE IF NOT EXISTS batch_opening ("

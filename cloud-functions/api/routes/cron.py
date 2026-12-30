@@ -1150,8 +1150,9 @@ def run_ledger_close(channels=None):
             out.append({"ok": True, "channel": ch, "period": target, "skipped": "该账期已结"})
             continue
         # 结账前后各重算一次, 顺序不能反:
-        #   ① 结账**前**: 让 batches 反映"此刻真实余额"(全期窗口), 否则切片出来的
-        #      batch_opening 是旧值 —— 一旦切错, 下月指定批次出库全部落空;
+        #   ① 结账**前**: 让 batches/可用反映"此刻真实余额"(全期窗口), 结账后不重建
+        #      批次(见下), 页面批次余额靠这次刷新; 下期月初池由 freeze 按月末时点
+        #      从真实流水重建(§15.250), 不再切此刻 batches, 迟结不含下月流水;
         #   ② 结账: 写账期 + 冻结批次月初余额 + 把期末写回成下月期初;
         #   ③ 结账**后**: 用新窗口(本月 1 号起)重建, 池 = 月初余额 + 本月流水, 可用同步刷新。
         # 缺了 ③, 页面上的可用还停在"结账前"的口径, 要等下一次导入才对。
@@ -1174,7 +1175,7 @@ def run_ledger_close(channels=None):
             try_err('ledger', '自动结账异常', _e)
             r = {"ok": False, "period": target, "reason": str(_e)}
         if r.get("ok") and _skus:
-            # 结账后只刷库存, **不重建批次**: 下期批次池已由 batch_opening 切片固化,
+            # 结账后只刷库存, **不重建批次**: 下期批次池已由 batch_opening 月末重建固化,
             #   此刻重建一次要多花 10~20s(2000 SKU 全删重建), 而下一次流水导入必然会重建。
             #   库存必须刷 —— 期初已被改写成期末, 不刷会留下"期初/可用"两套数。
             try:
