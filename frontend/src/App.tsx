@@ -1054,8 +1054,8 @@ export default function App() {
 
   return (
     <>
-      {degraded && (
-        <div className="app-degraded-banner" role="alert">
+      {degraded && !loggedIn && (
+        <div className="app-degraded-banner app-degraded-banner--fixed" role="alert">
           <strong>{t('app.degraded_title')}</strong>
           <span>{t('app.degraded_desc')}</span>
         </div>
@@ -1118,6 +1118,12 @@ export default function App() {
             style={{ display: showWelcome ? 'none' : '', animation: 'fadeIn 0.2s ease' }}
             key={page}
           >
+            {degraded && (
+              <div className="app-degraded-banner" role="alert">
+                <strong>{t('app.degraded_title')}</strong>
+                <span>{t('app.degraded_desc')}</span>
+              </div>
+            )}
             {renderPage(page)}
           </main>
 

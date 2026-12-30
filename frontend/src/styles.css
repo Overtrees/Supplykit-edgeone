@@ -2849,22 +2849,39 @@ button:focus-visible:active,
   }
 }
 
-/* 服务降级全局横幅(2026-11-09): DB 不可用时业务接口仍返回 200 + 全 0 空壳,
-   用常驻横幅把「降级」与「没有数据」区分开。作为文档流首块自然下推内容,
-   不用 fixed 遮挡 header; 高对比度模式下跟随系统色, 不依赖项目主题变量。 */
+/* 服务降级全局提示(2026-11-09 横幅, 2026-12-30 改胶囊悬浮): DB 不可用时
+   业务接口仍返回 200 + 全 0 空壳, 用常驻提示把「降级」与「没有数据」区分开。
+   胶囊置于页眉与首卡之间: 容器内 sticky 吸附(页眉高 72 + 间距 8),
+   上距页眉钮 8px、下距首卡 12px、左右与卡片同边(容器 16px 内距),
+   圆角/内距认设计令牌; 登录页无页眉走 fixed 变体。
+   高对比度模式下跟随系统色, 不依赖项目主题变量。 */
 .app-degraded-banner {
-  position: relative;
-  z-index: 50;
+  position: sticky;
+  top: calc(80px + env(safe-area-inset-top, 0px));
+  z-index: 49;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px 12px;
-  padding: 8px 18px;
+  gap: 2px 10px;
+  margin: 10px 0 12px;
+  padding: 12px 20px;
+  border-radius: var(--radius-lg);
   background: #b42318;
   color: #fff;
-  font-size: 13px;
+  font-size: var(--font-13);
   line-height: 1.5;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  box-shadow:
+    0 10px 28px rgba(180, 35, 24, 0.32),
+    var(--inset-glass);
+}
+.app-degraded-banner--fixed {
+  position: fixed;
+  top: calc(16px + env(safe-area-inset-top, 0px));
+  left: var(--space-md);
+  right: var(--space-md);
+  max-width: 1168px;
+  margin: 0 auto;
+  z-index: 60;
 }
 .app-degraded-banner strong {
   font-weight: 700;
@@ -2877,6 +2894,6 @@ button:focus-visible:active,
   .app-degraded-banner {
     background: Canvas;
     color: CanvasText;
-    border-bottom: 2px solid Highlight;
+    border: 2px solid Highlight;
   }
 }
