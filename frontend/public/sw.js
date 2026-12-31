@@ -1,5 +1,7 @@
-const CACHE = 'supplykit-v3'
-const PRECACHE = ['/', '/manifest.json', '/icon.svg']
+// 缓存版本随策略变更递增: 激活时清旧缓存, 防存量用户吃旧包(2026-12-31 v4)
+const CACHE = 'supplykit-v4'
+// 不预缓存 '/': index 是版本指针, 缓存它等于把用户钉在旧 bundle 上
+const PRECACHE = ['/manifest.json', '/icon.svg']
 
 // 安装时预缓存关键资源
 self.addEventListener('install', e => {
@@ -35,14 +37,18 @@ self.addEventListener('fetch', e => {
     )
     return
   }
-  // 静态资源：网络优先，离线时用缓存
+  // 静态资源：网络优先，离线时用缓存。HTML/导航不入缓存(index 认网络最新版,
+  // 离线无缓存时如实失败, 不拿旧 index 冒充当前版本); 带 hash 的 assets 不可变可缓存。
+  const isHtml = e.request.mode === 'navigate' || e.request.destination === 'document'
   e.respondWith(
     fetch(e.request)
       .then(r => {
-        const clone = r.clone()
-        caches.open(CACHE).then(c => c.put(e.request, clone))
+        if (!isHtml && r.ok) {
+          const clone = r.clone()
+          caches.open(CACHE).then(c => c.put(e.request, clone))
+        }
         return r
       })
-      .catch(() => caches.match(e.request)),
+      .catch(() => (isHtml ? Response.error() : caches.match(e.request))),
   )
 })

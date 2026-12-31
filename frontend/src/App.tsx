@@ -67,8 +67,8 @@ export default function App() {
   useLightTracker()
   useGlassRefraction()
   // 2026-11-09 统一降级态横幅: DB 不可用时后端在响应顶层带 __degraded, client.ts
-  //   派发 app:degraded / app:degraded-clear。这里常驻显示直到下一次正常响应,
-  //   登录页(在 ToastProvider 外)也能看到 —— 避免把「服务挂了」误读成「账号密码错」。
+  //   派发 app:degraded / app:degraded-clear。登录后常驻显示直到下一次正常响应;
+  //   登录页不显示胶囊(未登录无数据面, 故障由登录提示分态文案承担, 2026-12-31)。
   const [degraded, setDegraded] = useState(false)
   useEffect(() => {
     const on = () => setDegraded(true)
@@ -1054,12 +1054,6 @@ export default function App() {
 
   return (
     <>
-      {degraded && !loggedIn && (
-        <div className="app-degraded-banner app-degraded-banner--fixed" role="alert">
-          <strong>{t('app.degraded_title')}</strong>
-          <span>{t('app.degraded_desc')}</span>
-        </div>
-      )}
       {!loggedIn ? (
         <LoginPage
           onLogin={() => {

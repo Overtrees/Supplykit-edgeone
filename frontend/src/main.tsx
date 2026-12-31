@@ -83,6 +83,7 @@ if ('serviceWorker' in navigator) {
     navigator.serviceWorker
       .register('/sw.js')
       .then(reg => {
+        reg.update().catch(() => {}) // 主动查新版, 不等浏览器 24h 周期(防存量吃旧包)
         reg.addEventListener('updatefound', () => {
           const nw = reg.installing
           if (!nw) return
