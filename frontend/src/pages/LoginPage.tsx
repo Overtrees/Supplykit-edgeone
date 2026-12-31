@@ -5,6 +5,33 @@ import { t } from '../locale'
 
 const API = import.meta.env.VITE_API_BASE_URL || ''
 
+export type LoginFailure = 'db' | 'backend' | 'network' | 'cred'
+
+/** 登录失败分类单源: 数据库故障 / 后端故障 / 后端不可达 / 凭据错误。
+ *  resp=登录响应体(可空), health=探活响应体(可空, 探活失败传 null 且 healthTried=true)。 */
+export function classifyLoginFailure(
+  resp: Record<string, unknown> | null,
+  health: Record<string, unknown> | null,
+  healthTried: boolean,
+): LoginFailure {
+  if (resp?.__degraded || resp?.error_kind === 'db_unavailable') return 'db'
+  if (resp?.error_kind === 'backend_error') return 'backend'
+  if (resp && resp.ok === false) return 'cred'
+  if (healthTried) {
+    if (!health) return 'network'
+    if (health.status === 'degraded' || (health.db && health.db !== 'ok')) return 'db'
+    return 'backend'
+  }
+  return 'network'
+}
+
+const FAILURE_KEY: Record<LoginFailure, string> = {
+  db: 'login.db_unavailable',
+  backend: 'login.backend_fail',
+  network: 'login.net_fail',
+  cred: 'login.bad_cred',
+}
+
 export default function LoginPage({ onLogin }: { onLogin: () => void }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -38,15 +65,22 @@ export default function LoginPage({ onLogin }: { onLogin: () => void }) {
           localStorage.setItem('c_user', d.user || username)
         } catch {}
         onLogin()
-      } else if ((d as unknown as Record<string, unknown>).__degraded) {
-        // 2026-11-09: DB 挂掉时 @traced 只回传异常类型名("OperationalError"), 用户
-        //   完全不知道是服务不可用。后端现在会带顶层 __degraded, 这里显示可行动的文案。
-        setError(t('login.db_unavailable'))
       } else {
-        setError(d.detail || t('login.bad_cred'))
+        // 按故障类型显示: __degraded/error_kind 区分数据库与后端故障, 其余认凭据错误。
+        const kind = classifyLoginFailure(d as unknown as Record<string, unknown>, null, false)
+        setError(kind === 'cred' ? d.detail || t(FAILURE_KEY[kind]) : t(FAILURE_KEY[kind]))
       }
     } catch {
-      setError(t('login.net_fail'))
+      // 登录请求本身失败(网络/超时/非 JSON 响应): 探 health 定性——探不到=后端不可达,
+      // health degraded/db 异常=数据库故障, health 正常=后端故障。
+      let health: Record<string, unknown> | null = null
+      try {
+        health = await apiJson<Record<string, unknown>>('GET', API + '/api/health', {
+          timeout: 5000,
+          background: true,
+        })
+      } catch {}
+      setError(t(FAILURE_KEY[classifyLoginFailure(null, health, true)]))
     }
     setLoading(false)
   }

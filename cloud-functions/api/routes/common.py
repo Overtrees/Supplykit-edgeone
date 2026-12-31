@@ -756,8 +756,11 @@ def traced(handler):
                 _tb.format_exc(limit=15)[-1800:], "api"))
         except Exception as _e:
                 try_err('common', '静默降级', _e)
+        # 故障分类单源: DB 连接/配额类 OperationalError 与后端自身异常分开回传,
+        # 前端登录提示据此区分「数据库故障 / 后端故障」, 不再一律「无法连接」。
+        _kind = "db_unavailable" if type(e).__name__ == "OperationalError" else "backend_error"
         return {"ok": False, "error": "服务处理失败，请稍后重试（错误码 %s）" % _rid,
-                "detail": type(e).__name__, "request_id": _rid}
+                "detail": type(e).__name__, "error_kind": _kind, "request_id": _rid}
 
     if _ai.iscoroutinefunction(handler):
         @wraps(handler)

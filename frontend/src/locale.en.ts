@@ -74,7 +74,8 @@ export const en: Record<string, string> = {
   'log.sharing': 'Sharing...',
   'login.need_both': 'Please enter username and password',
   'login.bad_cred': 'Incorrect username or password',
-  'login.net_fail': 'Cannot reach the server, please retry',
+  'login.net_fail': 'Cannot reach the backend service, check your network and retry',
+  'login.backend_fail': 'Backend service under maintenance, please try again later',
   'login.subtitle': 'Supply chain data workbench',
   'login.title': 'Sign in',
   'login.user_ph': 'Username',
@@ -1520,5 +1521,5 @@ export const en: Record<string, string> = {
   'app.degraded_title': 'Service degraded',
   'app.degraded_desc':
     'Database is temporarily unavailable. Numbers shown may be stale — please retry later.',
-  'login.db_unavailable': 'Service temporarily unavailable, please retry later',
+  'login.db_unavailable': 'Database under maintenance, please try again later',
 }

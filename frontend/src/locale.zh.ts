@@ -79,7 +79,8 @@ export const zh: Record<string, string> = {
   'log.sharing': '分享中...',
   'login.need_both': '请输入用户名和密码',
   'login.bad_cred': '用户名或密码错误',
-  'login.net_fail': '无法连接到服务器，请重试',
+  'login.net_fail': '无法连接到后端服务，请检查网络后重试',
+  'login.backend_fail': '后端服务维护中，请稍后再试',
   'login.subtitle': '供应链数据工作台',
   'login.title': '登录',
   'login.user_ph': '用户名',
@@ -1507,5 +1508,5 @@ export const zh: Record<string, string> = {
   // ---- 服务降级横幅(2026-11-09, DB 不可用时替代「静默全 0 空壳」) ----
   'app.degraded_title': '服务降级',
   'app.degraded_desc': '数据库暂时不可用，当前展示的数字可能不是真实数据，请稍后刷新或联系管理员。',
-  'login.db_unavailable': '服务暂时不可用，请稍后重试',
+  'login.db_unavailable': '数据库维护中，请稍后再试',
 }
