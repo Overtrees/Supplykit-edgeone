@@ -84,7 +84,7 @@ export const en: Record<string, string> = {
   'login.guest': 'Guest mode: ',
   'login.guest_hint': ' (view only, no sign-up)',
   'login.disclaimer':
-    'Note: demo brands, products and suppliers are fictional and unrelated to any real business or person',
+    'All brands, products, suppliers and data used in this system are fictional examples, unrelated to any real business or person',
   'hs.title': 'Configuration change history',
   'hs.empty': 'No changes yet',
   'hs.mode_bbcc': 'BBCC',

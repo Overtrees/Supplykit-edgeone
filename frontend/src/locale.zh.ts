@@ -89,7 +89,7 @@ export const zh: Record<string, string> = {
   'login.guest': '访客模式：',
   'login.guest_hint': '（仅可查看，无需注册）',
   'login.disclaimer':
-    '声明：系统所使用的演示数据涉及品牌、商品、供应商为虚构，与任何真实企业或个人无关',
+    '系统使用的所有品牌、商品、供应商及数据均为虚构示例，与任何真实企业或个人无关',
   'hs.title': '配置变更历史',
   'hs.empty': '暂无变更记录',
   'hs.mode_bbcc': 'BBCC',
