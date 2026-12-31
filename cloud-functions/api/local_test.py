@@ -4378,6 +4378,8 @@ try:
     check("SQL 冒烟: report 兼容前置失败哨兵(连不上库时清楚报因, 不崩 traceback)",
           "def _detail(item)" in _sa29 and "isinstance(item, dict)" in _sa29
           and "_w, _s = _detail(item)" in _sa29, "sql_smoke.py")
+    check("SQL 冒烟: 额度耗尽连接失败报未执行不染红 CI(SQL_SMOKE_REQUIRED 时仍红)",
+          "connect-quota" in _sa29 and "SQL_SMOKE_REQUIRED" in _sa29, "sql_smoke.py")
     # 前端: 401/403 是预期鉴权态(有 auth:may-expired → /auth/check 专门链路),
     #   不该被当成 api_http_error warning 上报 —— 匿名访问部署预览域名必然 401,
     #   每次部署刷一条噪音。三处 HTTP 状态上报点全部排除, 5xx/网络错误照常留痕。

@@ -373,7 +373,15 @@ def verify(verbose=False):
     try:
         conn = _connect()
     except Exception as e:
-        return ([("connect", "连接失败: %s" % str(e)[:120], "")], [], 0, len(_SEEN))
+        _msg = str(e)
+        # 额度耗尽/集群访问受限是基础设施不可用, 不是代码 SQL 错误:
+        # 与"无凭据"同口径报未执行(⚠ 明示, 不冒充通过), 不把 CI 染红;
+        # SQL_SMOKE_REQUIRED=1 时 report 仍判失败。其他连接错误(凭据/主机错)照常红。
+        if "quota" in _msg.lower() or "access to the cluster" in _msg.lower():
+            return ([], [("connect-quota",
+                          "数据库额度耗尽/访问受限, SQL 冒烟未执行(不是通过): %s" % _msg[:120], "")],
+                    0, len(_SEEN))
+        return ([("connect", "连接失败: %s" % _msg[:120], "")], [], 0, len(_SEEN))
 
     _dbname, _ncore = probe_db(conn)
     if _ncore < len(_CORE_TABLES):
@@ -507,7 +515,9 @@ def report(fail_n_before=0):
     except Exception as e:
         print("\n── schema 对账 ──\n  ⚠ 未执行: %s" % str(e)[:120])
         n_schema = 0
-    return len(failed) + n_schema + len(_fs_bad)
+    _quota = 1 if (os.environ.get("SQL_SMOKE_REQUIRED") == "1"
+                   and any(c == "connect-quota" for c, _, _ in warned)) else 0
+    return len(failed) + n_schema + len(_fs_bad) + _quota
 
 
 # ── 结构对账(DDL 无法 EXPLAIN, 但"声明了却没建"是同一类事故) ─────────
