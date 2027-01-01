@@ -110,9 +110,27 @@ export default function TaskCard({
   //   月汇总/尾段), 写死 10 会让进度条在 step>10 时顶到 99% 停住、看起来"卡在最后一步"。
   //   后端把总步数放在 params.total_step 里下发; 没有该字段(老任务)时按 10 兜底。
   const seedTotalStep = Number(params.total_step || 0) || 10
+  // §15.257 结账接力进度: params{periods,pi,cursor,stage,_tot.rows} ——
+  //   按期均分 + 期内 write 游标占比, 不套导入的 offset/total
+  const isLedger = task.task_type === 'ledger_close'
+  const ledgerPeriods = Array.isArray(params.periods) ? (params.periods as string[]) : []
+  const ledgerPi = Number(params.pi || 0)
+  const ledgerRows = Number((params._tot as Record<string, unknown> | undefined)?.rows || 0)
+  const ledgerCursor = Number(params.cursor || 0)
+  const ledgerStage = String(params.stage || '')
   let pct = 0
   if (st === 'done') pct = 100
-  else if (total > 0) pct = Math.min(Math.round((offset / total) * 100), 99)
+  else if (isLedger && ledgerPeriods.length > 0) {
+    const within =
+      ledgerStage === 'write' && ledgerRows > 0
+        ? Math.min(ledgerCursor / ledgerRows, 1) * 0.9
+        : ledgerStage === 'freeze'
+          ? 0.93
+          : ledgerStage === 'apply'
+            ? 0.97
+            : 0
+    pct = Math.min(Math.round(((ledgerPi + within) / ledgerPeriods.length) * 100), 99)
+  } else if (total > 0) pct = Math.min(Math.round((offset / total) * 100), 99)
   else if (params.step !== undefined)
     pct = Math.min(Math.round((progStep / seedTotalStep) * 100), 99)
 
@@ -291,6 +309,17 @@ export default function TaskCard({
               </span>
             )}
             {elapsed > 0 && <span>{t('tc.elapsed', { n: elapsed })}</span>}
+          </div>
+        )}
+        {isLedger && st === 'running' && (
+          <div className="task-card-meta task-num">
+            <span>
+              {ledgerPeriods[ledgerPi] || ''}{' '}
+              {t('task.ledger_stage_' + (ledgerStage || 'write'))}
+              {ledgerStage === 'write' && ledgerRows > 0
+                ? ` ${ledgerCursor}/${ledgerRows}`
+                : ''}
+            </span>
           </div>
         )}
         {isEval && (

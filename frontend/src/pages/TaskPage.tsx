@@ -43,6 +43,7 @@ const TYPE_ICON: Record<TaskType, typeof IconRefresh> = {
   export: IconExport,
   seed: IconRefresh,
   reset: IconUndo,
+  ledger_close: IconClipboard,
   unknown: IconClipboard,
 }
 
@@ -277,8 +278,24 @@ export default function TaskPage() {
                       ? safeParse(task.result)
                       : task.result
                     : null
+                  const _lp =
+                    type === 'ledger_close'
+                      ? (() => {
+                          try {
+                            const p =
+                              typeof task.params === 'string'
+                                ? JSON.parse(task.params)
+                                : task.params || {}
+                            return Array.isArray(p.periods) ? p.periods.join(' + ') : ''
+                          } catch {
+                            return ''
+                          }
+                        })()
+                      : ''
                   const sub =
-                    type === 'export'
+                    type === 'ledger_close'
+                      ? t('task.ledger_sub', { periods: _lp })
+                      : type === 'export'
                       ? t(EXPORT_TYPE_NAME[result?.result?.type || result?.type] || 'task.export')
                       : type === 'cleansing'
                         ? t(

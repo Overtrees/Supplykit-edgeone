@@ -19,7 +19,7 @@
  */
 
 export type TaskType =
-  'cleansing' | 'cleansing_eval' | 'rule_eval' | 'export' | 'seed' | 'reset' | 'unknown'
+  'cleansing' | 'cleansing_eval' | 'rule_eval' | 'export' | 'seed' | 'reset' | 'ledger_close' | 'unknown'
 
 export interface TaskLike {
   task_type?: string
@@ -37,6 +37,8 @@ export function taskTypeOf(task: TaskLike): TaskType {
   if (tt === 'export') return 'export'
   if (tt === 'seed') return 'seed'
   if (tt === 'reset') return 'reset'
+  // §15.257 结账接力(core/ledger_task.py): 动态任务按类型显示, 不冒充导入
+  if (tt === 'ledger_close') return 'ledger_close'
   // 一次性 reset 任务有些不带 task_type, 只在 id 上带前缀
   if (String(task.task_id || '').startsWith('reset_')) return 'reset'
   return 'unknown'
@@ -50,6 +52,7 @@ export const TYPE_LABEL_KEY: Record<TaskType, string> = {
   export: 'task.type_export',
   seed: 'task.type_seed',
   reset: 'task.type_reset',
+  ledger_close: 'task.type_ledger_close',
   unknown: 'task.type_unknown',
 }
 
@@ -60,4 +63,5 @@ export const WHAT_LABEL_KEY: Partial<Record<TaskType, string>> = {
   cleansing_eval: 'task.what_eval',
   rule_eval: 'task.what_eval',
   export: 'task.what_export',
+  ledger_close: 'task.what_ledger_close',
 }

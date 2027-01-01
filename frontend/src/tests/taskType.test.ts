@@ -27,6 +27,7 @@ describe('task_type 展示类型', () => {
     expect(taskTypeOf({ task_type: 'export' })).toBe('export')
     expect(taskTypeOf({ task_type: 'seed' })).toBe('seed')
     expect(taskTypeOf({ task_type: 'reset' })).toBe('reset')
+    expect(taskTypeOf({ task_type: 'ledger_close' })).toBe('ledger_close')
   })
 
   it('认不出的类型兜底 unknown, 绝不冒充 cleansing', () => {
