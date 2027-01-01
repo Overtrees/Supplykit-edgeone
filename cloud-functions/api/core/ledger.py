@@ -403,7 +403,19 @@ def _apply_to_inventory(rows):
     args = [(int(x["end"]), x["id"]) for x in rows]
     if not args:
         return 0
-    executemany("UPDATE inventory SET beginning_stock=%s WHERE id=%s", args)
+    # 分块 CASE 批量: pymysql executemany 对 UPDATE 逐行往返, 10100 行在
+    # TiDB 延迟下超 Makers 120 秒请求上限(2027-01-01 重结 504 实证);
+    # 500 行一块一条 SQL, 往返降到约 20 次, 语义逐行等价。
+    for j in range(0, len(args), 500):
+        chunk = args[j:j + 500]
+        case = " ".join("WHEN %s THEN %s" for _ in chunk)
+        ids = ",".join("%s" for _ in chunk)
+        params = []
+        for end_qty, rid in chunk:
+            params += [rid, end_qty]
+        params += [rid for _end, rid in chunk]
+        execute("UPDATE inventory SET beginning_stock=CASE id %s END "
+                "WHERE id IN (%s)" % (case, ids), params)
     return len(args)
 
 

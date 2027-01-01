@@ -3380,7 +3380,7 @@ try:
     #   下个月页面就会显示上个月的入/出(线上实证: 11 月页出现 10 月的 357,637/233,985)
     _ap = _src.split("def _apply_to_inventory")[1].split("def freeze_batches")[0]
     check("账期: 回写库存只写 beginning_stock, 不写 month_inbound/month_outbound",
-          "month_inbound" not in _ap.split('"""')[-1] and "beginning_stock=%s WHERE id=%s" in _ap,
+          "month_inbound" not in _ap.split('"""')[-1] and "beginning_stock=CASE id" in _ap,
           "core/ledger.py")
     _ins = open("routes/insights.py").read()
     check("账期: 自有仓当月量缺流水按 0, 不回落静态列(防跨月串号)",
