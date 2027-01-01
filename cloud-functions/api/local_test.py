@@ -1633,7 +1633,7 @@ try:
         _mt.settle_rules(_t1, "1|2|3", ok=True)
         _settled = _st["d"]
         _c3, _ = _mt.claim_rules("1|2|3")          # 已完成同指纹 → 不抢
-        _c4, _ = _mt.claim_rules("9|9|9")          # 指纹变了 → 重新抢
+        _c4, _ = _mt.claim_rules("9|9|9")          # 指纹变了 → 不重跑 deep(增量覆盖)
         _st["d"] = "#run#5|5|5#deadbeef"
         _st["age"] = 1
         _c5, _ = _mt.claim_rules("5|5|5")          # 令牌新鲜 → 让路
@@ -1646,7 +1646,7 @@ try:
     check("评估占位: 令牌在跑时不重复抢占", not _c2)
     check("评估占位: 成功才落指纹", _settled == "1|2|3", str(_settled))
     check("评估占位: 同指纹不再评估", not _c3)
-    check("评估占位: 指纹变化可重评估", _c4)
+    check("评估占位: 当日 deep 完成指纹变化不重跑全量", not _c4)
     check("评估占位: 新鲜令牌让路 / 超时令牌抢回(冻结自愈)", (not _c5) and _c6, str((_c5, _c6)))
 
     # 结构: cron 与看板兜底必须共用同一套(否则 cron 跑完 details 为空, 兜底会再跑一遍)

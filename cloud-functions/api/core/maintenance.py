@@ -114,8 +114,11 @@ def claim_rules(fp, task="daily_rules"):
         if not row:
             got = execute("INSERT IGNORE INTO maintenance_log(`date`, task, details) "
                           "VALUES(%s, %s, %s)", [today, task, token])
-        elif d == fp:
-            return False, ""      # 今天已按当前依据评估完成
+        elif d and not d.startswith(_RUN_MARK):
+            # 当日 deep 已完成: 指纹变化(导入改库存)不再触发全量重跑 ——
+            # 导入已建 cleansing_eval 增量评估覆盖变更 SKU, deep 只做每日一次
+            # (批次对账/健康快照), 重复全量纯烧 RU。force 运维路径不走本抢占。
+            return False, ""
         elif d.startswith(_RUN_MARK):
             # 有人持着: 未超时让路; 超时说明它被冻结了, 抢回来重跑。
             # INTERVAL 的量必须字面量(PyMySQL 把 int 参数转字符串, %d 会在运行期炸)。
