@@ -315,6 +315,13 @@ check("bundle 还原: flows 折回 (总额, 按日, 按店)",
 check("bundle 还原: counts 三个计数", _ct == {"alerts": 7, "products": 8, "suppliers": 9}, str(_ct))
 check("bundle 还原: cfg 的 key 在 s1、value 在 s2",
       _cg == {"lead_time_days": "10"}, str(_cg))
+# §15.262 品牌段预聚合锁: 先按(日,sku,状态)聚合再 join 品牌, 禁回退逐单 join
+import inspect as _insp262
+from routes.dashboard_bundle import _q_bundle as _qb262
+_src262 = _insp262.getsource(_qb262)
+check("bundle 品牌段预聚合(冷轮根治)",
+      "GROUP BY DATE(ordered_at), sku, channel, order_status" in _src262
+      and "FROM orders o LEFT JOIN" not in _src262, "")
 
 
 # 自定义日期
