@@ -322,6 +322,96 @@ _src262 = _insp262.getsource(_qb262)
 check("bundle 品牌段预聚合(冷轮根治)",
       "GROUP BY DATE(ordered_at), sku, channel, order_status" in _src262
       and "FROM orders o LEFT JOIN" not in _src262, "")
+# §15.262 数值等价锁: 同数据跑改前逐单 join 与改后预聚合两版品牌段 SQL
+# (sqlite 内存库, 仅 IF→IIF 方言适配), 逐日×品牌、逐日×品牌×状态对账差异须为零。
+# 数据面覆盖同 sku 多品牌(重复 join)/空品牌/无商品 sku/退款/未支付/脏状态/
+# 已删除/金额空值/跨渠道/起止边界。形状锁防回退, 数值锁防口径漂移。
+def _brand_ab262():
+    import random as _rnd, sqlite3 as _sq
+    from routes.common import PAID_STATUSES as _paid
+    _rnd.seed(262)
+    _c = _sq.connect(":memory:")
+    _c.executescript(
+        "CREATE TABLE orders(channel TEXT,sku TEXT,order_status TEXT,ordered_at TEXT,"
+        "deleted_at TEXT,total_amount REAL,discount_amount REAL,freight_amount REAL,"
+        "tax_amount REAL,subsidy_amount REAL);"
+        "CREATE TABLE products(sku TEXT,brand TEXT,channel TEXT);")
+    _prods = []
+    for i in range(300):
+        _prods.append(("SKU%04d" % i, "品牌%d" % (i % 37), "jd"))
+        if i % 50 == 0:
+            _prods.append(("SKU%04d" % i, "品牌X%d" % (i % 7), "jd"))
+        if i % 61 == 0:
+            _prods.append(("SKU%04d" % i, "", "jd"))
+        if i % 67 == 0:
+            _prods.append(("SKU%04d" % i, None, "jd"))
+        _prods.append(("SKU%04d" % i, "品牌%d" % (i % 37), "other"))
+    _c.executemany("INSERT INTO products VALUES(?,?,?)", _prods)
+    _sts = list(_paid) + ["待确认", "已取消", "未知脏值"]
+    _rows = [(_rnd.choice(["jd", "jd", "jd", "other"]),
+              "SKU%04d" % _rnd.randint(0, 329), _rnd.choice(_sts),
+              "2026-12-%02d %02d:%02d:00" % (_rnd.randint(1, 28),
+                                             _rnd.randint(0, 23), _rnd.randint(0, 59)),
+              _rnd.choice([None, None, None, "", "2026-12-15 00:00:00"]),
+              None if n % 997 == 0 else round(_rnd.uniform(0, 900), 2),
+              None if n % 3 else round(_rnd.uniform(0, 50), 2),
+              round(_rnd.uniform(0, 20), 2), round(_rnd.uniform(0, 10), 2),
+              None if n % 4 else round(_rnd.uniform(0, 30), 2))
+             for n in range(30000)]
+    _rows += [("jd", "SKU0001", _paid[0], "2026-12-01 00:00:00", None, 100, 0, 0, 0, 5),
+              ("jd", "SKU0001", "申请退款", "2026-12-28 23:59:59", None, 200, 0, 0, 0, 7),
+              ("jd", "SKU0001", _paid[0], "2026-11-30 23:59:59", None, 999, 0, 0, 0, 9),
+              ("jd", "SKU0001", _paid[0], "2026-12-29 00:00:00", None, 888, 0, 0, 0, 9)]
+    _c.executemany("INSERT INTO orders VALUES(?,?,?,?,?,?,?,?,?,?)", _rows)
+    _sc = "o.order_status IN (%s)" % ",".join("'%s'" % s for s in _paid)
+    _gmv = ("total_amount - COALESCE(discount_amount,0) + COALESCE(freight_amount,0) "
+            "+ COALESCE(tax_amount,0)")
+    _gmvo = _gmv.replace("total_amount", "o.total_amount").replace(
+        "discount_amount", "o.discount_amount").replace(
+        "freight_amount", "o.freight_amount").replace("tax_amount", "o.tax_amount")
+    _join = ("LEFT JOIN (SELECT DISTINCT sku, brand, channel FROM products "
+             "WHERE brand IS NOT NULL AND brand!='') p "
+             "ON o.sku=p.sku AND o.channel=p.channel ")
+    _old = ("SELECT DATE(o.ordered_at), COALESCE(p.brand,''), "
+            "SUM(IIF(%s,%s,0)), SUM(IIF(%s,COALESCE(o.subsidy_amount,0),0)), "
+            "SUM(IIF(o.order_status='申请退款',%s,0)) FROM orders o %s"
+            "WHERE o.channel=? AND (o.deleted_at IS NULL OR o.deleted_at='') "
+            "AND o.ordered_at>=? AND o.ordered_at<=? "
+            "GROUP BY DATE(o.ordered_at), COALESCE(p.brand,'')"
+            % (_sc, _gmvo, _sc, _gmvo, _join))
+    _new = ("SELECT o.d, COALESCE(p.brand,''), "
+            "SUM(IIF(%s,o.g,0)), SUM(IIF(%s,o.sb,0)), "
+            "SUM(IIF(o.order_status='申请退款',o.g,0)) "
+            "FROM (SELECT DATE(ordered_at) AS d, sku, channel, order_status, "
+            "SUM(%s) AS g, SUM(COALESCE(subsidy_amount,0)) AS sb FROM orders "
+            "WHERE channel=? AND (deleted_at IS NULL OR deleted_at='') "
+            "AND ordered_at>=? AND ordered_at<=? "
+            "GROUP BY DATE(ordered_at), sku, channel, order_status) o %s"
+            "GROUP BY o.d, COALESCE(p.brand,'')" % (_sc, _sc, _gmv, _join))
+    _p = ("jd", "2026-12-01 00:00:00", "2026-12-28 23:59:59")
+
+    def _norm(rs):
+        return sorted((r[0], r[1]) + tuple(
+            v if v is None or isinstance(v, str) else round(v, 6) for v in r[2:])
+            for r in rs)
+    _out = []
+    for _a, _b in [(_old, _new),
+                   (_old.replace("COALESCE(p.brand,''),",
+                                 "COALESCE(p.brand,''), o.order_status,").replace(
+                       "GROUP BY DATE(o.ordered_at), COALESCE(p.brand,'')",
+                       "GROUP BY DATE(o.ordered_at), COALESCE(p.brand,''), o.order_status"),
+                    _new.replace("COALESCE(p.brand,''),",
+                                 "COALESCE(p.brand,''), o.order_status,").replace(
+                        "GROUP BY o.d, COALESCE(p.brand,'')",
+                        "GROUP BY o.d, COALESCE(p.brand,''), o.order_status"))]:
+        _ra, _rb = _norm(_c.execute(_a, _p).fetchall()), _norm(_c.execute(_b, _p).fetchall())
+        _out.append((len(_ra), len(_rb), sum(1 for x, y in zip(_ra, _rb) if x != y)))
+    return _out
+
+
+_ab262 = _brand_ab262()
+check("bundle 品牌段预聚合数值等价(日×品牌/日×品牌×状态差异为零)",
+      all(a == b and d == 0 for a, b, d in _ab262), str(_ab262))
 
 
 # 自定义日期
