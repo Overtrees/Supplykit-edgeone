@@ -4328,6 +4328,11 @@ try:
           -1 < _q1 < _q2, "routes/cleansing.py")
     check("P0-1 类型守卫: cleansing 的类型校验早于 mark_driver(打错端点不许写别人的库)",
           -1 < _q3 < _q2, "routes/cleansing.py")
+    _cmsrc = open(_os.path.join(_cfs, "common.py"), encoding="utf-8").read()
+    _crsrc = open(_os.path.join(_cfs, "cron.py"), encoding="utf-8").read()
+    check("driver 前台优先: mark_driver 写 driver_at 且 continue_tasks 90s 内跳过前端驱动",
+          "driver_at" in _cmsrc and "driver_at" in _crsrc and "< 90" in _crsrc,
+          "routes/common.py+cron.py")
 except Exception as _e28:
     check("seed 规模/水位用例无异常", False, str(_e28)[:200])
 

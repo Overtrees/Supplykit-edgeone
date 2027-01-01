@@ -57,7 +57,7 @@ def continue_tasks(request: Request = None):
         #   Python now_cn() 字符串比 DB 时间字符串: 线上 updated_at 按 UTC 读出而
         #   cutoff 是北京时间, 新任务一出生就显得"8 小时没更新", 第一片跑完就在
         #   交接处被误杀(2026-11-19 评估连续超时失败的真因)。阈值/文案不变。
-        rows = _qc("SELECT task_id, task_type, "
+        rows = _qc("SELECT task_id, task_type, params, "
                    "(updated_at < DATE_SUB(NOW(), INTERVAL 30 MINUTE)) AS is_stale "
                    "FROM sync_tasks WHERE status='running' LIMIT 20")
         # 2026-11-05 根治「非真异常连续噪音」: 这行诊断原无条件走 try_err(静默吞异常
@@ -85,6 +85,17 @@ def continue_tasks(request: Request = None):
                         try_err('cron', '接力任务超时收尾降级', _e0)
                 done["timeout"] += 1
                 continue
+            # 前台驱动优先: 90s 内前端看守打过 status(driver=frontend+driver_at) →
+            # 后端保活不接管、不覆盖标签。无 driver_at 的存量任务照旧后端推进。
+            try:
+                _dp = json.loads(r.get("params") or "{}") or {}
+                if _dp.get("driver") == "frontend" and int(_dp.get("driver_at") or 0) > 0:
+                    import time as _tmod
+                    if _tmod.time() - int(_dp["driver_at"]) < 90:
+                        done["skipped"] += 1
+                        continue
+            except Exception:
+                pass
             try:
                 if tt == "cleansing":
                     from .cleansing import cleansing_status

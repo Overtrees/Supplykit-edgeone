@@ -243,8 +243,10 @@ def mark_driver(task_id, driver):
         return
     try:
         from db import execute as _e
-        _e("UPDATE sync_tasks SET params=JSON_SET(COALESCE(params,'{}'), '$.driver', %s) "
-           "WHERE task_id=%s", [driver, task_id])
+        # driver_at: continue_tasks 据此判断前端是否在前台驱动(90s 内跳过后端接管,
+        # 防后端 60s 保活覆盖标签并与前端看守抢推; 前台挂任务页仍显后端推进的根因)
+        _e("UPDATE sync_tasks SET params=JSON_SET(COALESCE(params,'{}'), '$.driver', %s, "
+           "'$.driver_at', UNIX_TIMESTAMP()) WHERE task_id=%s", [driver, task_id])
     except Exception as _e:
         # 2026-10-29: 原 except: pass 违反 except-pass 红线(纯展示标记也要留痕, 否则同款静默失效无人知)
         try_err('common', 'driver 标记降级', _e)
