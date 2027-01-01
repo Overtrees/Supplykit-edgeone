@@ -1207,6 +1207,7 @@ export const en: Record<string, string> = {
   'cl.req_failed': 'Request failed',
   'cl.miss_required':
     'Required columns unmapped: {cols} — map them below (fields marked “(required)”) and preview again',
+  'cl.expiry_linkage': 'File contains {n} expiry-managed SKUs ({skus}); the batch expiry-date column is required — map it to continue',
   'cl.colmap_saved': 'Column mapping saved — takes effect on the next import',
   'cl.save_failed': 'Save failed: {msg}',
   'cl.cleansing': 'Cleansing...',

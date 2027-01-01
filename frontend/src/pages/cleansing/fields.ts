@@ -410,10 +410,18 @@ export const presetRequired = (tt: string): string[] => PRESET_REQUIRED[tt] || [
 // 拦截散落在 doExecute 的 4 个专项检查里, 用户没点"写入"就永远看不到提示(实测反馈:
 // 商品未映射「是否做效期管理」列, 映射页/预览页全程无提示)。preview 入口先 toast 预警
 // (可继续预览数据), 预览页常驻警示条, 写入时硬拦; 专项检查保留(带业务解释的文案优先)。
-export const missingRequired = (tt: string, mp: Record<string, ColMapItem>): string[] => {
+// 2027-01-01 映射联动(用户定版): 出入库文件含效期管理 SKU 时, 批次信息列
+// (到期日 exp_date, 批次身份键)动态进必填, 认现有必填映射拦截机制;
+// 无效期 SKU 维持可选。extra 由清洗页选文件后回查商品标记算出。
+export const EXPIRY_BATCH_REQUIRED = ['exp_date']
+export const missingRequired = (
+  tt: string,
+  mp: Record<string, ColMapItem>,
+  extra: string[] = [],
+): string[] => {
   const fields = (TARGET_FIELDS as Record<string, FieldDef[]>)[tt] || []
   const miss: string[] = []
-  for (const t of PRESET_REQUIRED[tt] || []) {
+  for (const t of [...(PRESET_REQUIRED[tt] || []), ...extra]) {
     const ok = Object.values(mp || {}).some(m => m && (m.target === t || m.t === t))
     if (!ok) miss.push((fields.find(f => f.t === t) || ({} as FieldDef)).l || t)
   }

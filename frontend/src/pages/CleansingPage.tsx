@@ -19,6 +19,7 @@ import {
   TARGET_FIELDS,
   TARGET_TARGETS,
   missingRequired,
+  EXPIRY_BATCH_REQUIRED,
   _nk,
 } from './cleansing/fields'
 import type {
@@ -49,6 +50,10 @@ export default function CleansingPage() {
     toast.clear()
   }
   const [mp, setMp] = useState<Record<string, ColMapItem>>({})
+  // 2027-01-01 映射联动: 出入库文件含效期管理 SKU 时批次列动态必填(触发 SKU 清单)
+  const [expirySkus, setExpirySkus] = useState<string[]>([])
+  const expiryExtra =
+    (tt === 'inbound' || tt === 'outbound') && expirySkus.length ? EXPIRY_BATCH_REQUIRED : []
   // 映射页当前映射同步(模板管理弹窗保存用) + 模板应用/自定义字段变更事件
   useEffect(() => {
     window.__curMp = mp
@@ -221,6 +226,36 @@ export default function CleansingPage() {
         }
       }
       setMp(a)
+      // 映射联动同步(选文件进映射页阶段): 出入库解析文件 SKU 集, 回查商品效期标记
+      setExpirySkus([])
+      if (tt === 'inbound' || tt === 'outbound') {
+        try {
+          const _skuCol = Object.keys(a).find(k => a[k]?.target === 'sku')
+          const _buf = buf || (file instanceof Blob ? await file.arrayBuffer() : null)
+          if (_skuCol && _buf) {
+            const _text = new TextDecoder('utf-8').decode(_buf as ArrayBuffer)
+            const _lines = _text.split(/\r?\n/).filter(x => x.trim())
+            const _head = (_lines[0] || '').split(',').map(x => x.trim().replace(/^"|"$/g, ''))
+            const _idx = _head.indexOf(_skuCol)
+            if (_idx >= 0) {
+              const _skus = new Set<string>()
+              for (const _ln of _lines.slice(1)) {
+                const _v = (_ln.split(',')[_idx] || '').trim().replace(/^"|"$/g, '')
+                if (_v) _skus.add(_v)
+              }
+              const _r = await api.get<{ items?: { sku?: string; expiry_managed?: string }[] }>(
+                '/api/products?channel=' + ch + '&page=1&page_size=20000',
+              )
+              const _hit = (_r.data?.items || [])
+                .filter(p => p.expiry_managed === 'yes' && p.sku && _skus.has(p.sku))
+                .map(p => p.sku as string)
+              setExpirySkus([...new Set(_hit)])
+            }
+          }
+        } catch (e) {
+          // 回查失败不拦导入流程(维持可选), 与后端事后警告口径一致
+        }
+      }
       goStep(1) // 停步映射字段界面, 用户确认/补映射后手动预览(智能识别仅辅助)
       setBs('')
       if (Object.keys(a).length > 0) toast.success(t('cl.detected_n', { n: Object.keys(a).length }))
@@ -266,7 +301,7 @@ export default function CleansingPage() {
       }
       // 2026-11-01 必填未映射 → 持久提示 + 不跳转(用户定案: 拦在映射页, 不放行预览)。
       // duration:0 不自动消失; 补映射后点「下一步·预览」走 goStep(2) 内 toast.clear() 清掉
-      const _miss = missingRequired(tt, mp)
+      const _miss = missingRequired(tt, mp, expiryExtra)
       if (_miss.length) {
         toast.add({
           type: 'warning',
@@ -341,7 +376,7 @@ export default function CleansingPage() {
       setBs(t('cl.cleansing'))
       // 2026-11-01 通用硬拦: PRESET_REQUIRED 全量必填(此前仅 4 个专项检查, 商品的 sku/名称
       // 等漏拦——预览入口的预警同源, 两处只维护一份 PRESET_REQUIRED)
-      const _miss = missingRequired(tt, mp)
+      const _miss = missingRequired(tt, mp, expiryExtra)
       if (_miss.length) {
         toast.error(t('cl.miss_before_write', { cols: _miss.join('、') }))
         setBs('')
@@ -926,6 +961,8 @@ export default function CleansingPage() {
           onPreview={() => preview()}
           onQuick={() => quickExecute()}
           saveAlias={saveAlias}
+          extraRequired={expiryExtra}
+          expirySkus={expirySkus}
         />
       )}
 

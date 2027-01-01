@@ -1198,6 +1198,7 @@ export const zh: Record<string, string> = {
   'cl.req_failed': '请求失败',
   'cl.miss_required':
     '未映射必填列: {cols} —— 请先在下方下拉补映射（带「(必)」后缀的字段），再点预览',
+  'cl.expiry_linkage': '文件含 {n} 个效期管理 SKU（{skus}），批次到期日列为必填，请映射后继续',
   'cl.colmap_saved': '列映射已保存，导入时即时生效',
   'cl.save_failed': '保存失败: {msg}',
   'cl.cleansing': '清洗中...',
