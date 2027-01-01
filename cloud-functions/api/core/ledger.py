@@ -587,15 +587,28 @@ def close_period(period, channel, warehouse_type=OWN_WT, force=False):
         _set_state(channel, warehouse_type, period, STATUS_BLOCKED,
                    blocked_begin_date(st), why)
         return {"ok": False, "period": period, "reason": why}
+    import time as _time
+    _t0 = _time.time(); _seg = {}
     data = build_rows(period, channel, warehouse_type)
+    _seg["build"] = round(_time.time() - _t0, 1); _t0 = _time.time()
     rows = data["rows"]
     nxt = shift_period(period, 1)
     # 顺序有意为之(2026-11-05 线上事故后调整): 先写两张**新表**(幂等可重跑),
     #   最后才改现有 inventory。批次冻结曾因主键冲突失败, 而当时 inventory 的期初已被
     #   回写 —— 界面数字变了、账期却没结, 属于最难查的中间态。改序后同一故障只需重跑。
     n = _write_month(period, channel, warehouse_type, rows)
+    _seg["write_month"] = round(_time.time() - _t0, 1); _t0 = _time.time()
     nb = freeze_batches(nxt, channel, warehouse_type)
+    _seg["freeze"] = round(_time.time() - _t0, 1); _t0 = _time.time()
     _apply_to_inventory(rows)
+    _seg["apply"] = round(_time.time() - _t0, 1)
+    # 分段计时留痕(2027-01-01 重结超 120 秒定因): 决策行, 供接力/批量取舍
+    try:
+        from routes.common import log_info as _li
+        _li("ledger", "close %s %s seg=%s rows=%s batches=%s"
+            % (channel, period, _seg, n, nb))
+    except Exception:
+        pass
     _set_state(channel, warehouse_type, period, STATUS_CLOSED,
                "%s-01" % nxt if nxt else "", "强制结账" if force else "", n)
     return {"ok": True, "period": period, "rows": n, "batches": nb,
