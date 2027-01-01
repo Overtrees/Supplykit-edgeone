@@ -110,6 +110,10 @@ def continue_tasks(request: Request = None):
                     from core import rule_eval_task as _rt
                     _rt.step(tid, budget=40.0, driver="backend")
                     done["rule_eval"] += 1
+                elif tt == "ledger_close":
+                    from core import ledger_task as _lt
+                    _lt.step(tid, budget=40.0, driver="backend")
+                    done["ledger_close"] = done.get("ledger_close", 0) + 1
                 elif tt == "export":
                     from .task_export import export_status
                     _row2 = _qc("SELECT params FROM sync_tasks WHERE task_id=%s", [tid])

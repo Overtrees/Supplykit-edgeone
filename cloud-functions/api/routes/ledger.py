@@ -103,14 +103,23 @@ def ledger_close(params: dict = None):
     wt = str(params.get("warehouse_type") or "own")
     if wt not in LEDGER_WAREHOUSES:
         return fail("只有自有仓走账期; 平台仓/B仓以后台导出为准")
+    # §15.257 接力: write_month 单段 135-166s 超 120s 上限, 同步单请求必 504;
+    # 入队后本请求推一片(budget 40s), 余下 continue_tasks/状态轮询续跑。
     try:
-        r = close_period(p, str(params.get("channel") or "jd"), wt,
-                         force=bool(params.get("force")))
+        from core import ledger_task as _lt
+        tid, _new = _lt.enqueue(str(params.get("channel") or "jd"), [p], wt,
+                                force=bool(params.get("force")))
+        r = _lt.step(tid, budget=40.0, driver="api")
     except Exception as e:
         try_err('ledger', '结账失败', e)
         return fail("结账失败: %s" % e)
-    if not r.get("ok"):
-        return fail(r.get("reason") or "结账被拒绝")
+    if r.get("status") == "error":
+        return fail("结账失败: %s" % r.get("error"))
+    if r.get("status") == "done":
+        items = r.get("items") or []
+        if items and not items[0].get("ok"):
+            return fail(items[0].get("reason") or "结账被拒绝")
+        r = {**(items[0] if items else {}), "task_id": tid, "status": "done"}
     # 2026-11-06 P2-7: 结账会回写 inventory.beginning_stock(见 core.ledger._apply_to_inventory),
     #   batch_opening 也随之变化 —— 但原来这里不失效, 进销存/周转/期初要等缓存自然过期才更新
     #   (inv_sum 60s, purchase/repl 300s)。用户结完账回头看看板还是旧期初, 会以为没结成功。
@@ -131,9 +140,18 @@ def ledger_reclose(params: dict = None):
     p = _p(params)
     if not p:
         return fail("账期格式应为 YYYY-MM")
+    # §15.257 接力: 逐月入队同一任务级联, 本请求推一片, 余下续跑。
     try:
-        out = reclose(str(params.get("channel") or "jd"),
-                      str(params.get("warehouse_type") or "own"), p)
+        from core import ledger_task as _lt
+        periods, q = [], p
+        while q and q < period_of() and len(periods) < 24:
+            periods.append(q)
+            q = shift_period(q, 1)
+        tid, _new = _lt.enqueue(str(params.get("channel") or "jd"), periods,
+                                str(params.get("warehouse_type") or "own"),
+                                force=bool(params.get("force")))
+        r = _lt.step(tid, budget=40.0, driver="api")
+        out = r.get("items") or []
     except Exception as e:
         try_err('ledger', '补结失败', e)
         return fail("补结失败: %s" % e)
@@ -144,4 +162,13 @@ def ledger_reclose(params: dict = None):
         _inv("inventory")
     except Exception as _ie:
         try_err('ledger', '补结后缓存失效降级', _ie)
-    return ok({"items": out, "ok_count": len([x for x in out if x.get("ok")])})
+    return ok({"items": out, "ok_count": len([x for x in out if x.get("ok")]),
+               "task_id": tid, "status": r.get("status")})
+
+
+@router.get("/ledger/close-status")
+@traced
+def ledger_close_status(task_id: str = ""):
+    """结账接力进度; 轮询即推进一片(与导入 status 续跑同款)。"""
+    from core import ledger_task as _lt
+    return ok(_lt.step(task_id, budget=40.0, driver="api"))
