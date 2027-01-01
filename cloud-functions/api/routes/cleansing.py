@@ -283,7 +283,8 @@ def cleansing_driver(task_id: str = "", driver: str = "", channel: str = ""):
 
 @router.post("/cleansing/detect")
 @traced
-async def cleansing_detect(request: Request, file: UploadFile = File(None)):
+async def cleansing_detect(request: Request, file: UploadFile = File(None),
+                           q_target: str = Query(""), q_channel: str = Query("")):
     if not file:
         _raw = await request.body()
         if _raw:
@@ -302,7 +303,24 @@ async def cleansing_detect(request: Request, file: UploadFile = File(None)):
     data, fname = _read_file_bytes(file)
     try:
         headers, rows = _parse_table(data, fname)
-        return {"ok": True, "columns": [{"name": h} for h in headers], "total": len(rows)}
+        # 2027-01-01 效期映射联动复用既有解析: xlsx 本就由 _parse_table(openpyxl)
+        #   解析, 但旧实现只回列名, 前端拿原始字节按 CSV 文本重解析 SKU 集,
+        #   xlsx 二进制必然解不出。现 detect 直接用解析行取 SKU 集回查效期标记。
+        _expiry = []
+        if q_target in ("inbound", "outbound"):
+            _alias = {"sku", "商品编号", "货号", "商品编码", "itemid", "客服sku"}
+            _col = next((h for h in headers
+                         if re.sub(r"[\s_\-/（）()【】·]", "", str(h).lower()) in _alias), "")
+            _skus = sorted({str(r.get(_col) or "").strip() for r in rows} - {""}) if _col else []
+            for _i in range(0, len(_skus), 500):
+                _b = _skus[_i:_i + 500]
+                _ph = ",".join(["%s"] * len(_b))
+                _expiry += [str(r.get("sku")) for r in query(
+                    "SELECT DISTINCT sku FROM products WHERE channel=%s "
+                    "AND expiry_managed='yes' AND sku IN (%s)" % ("%s", _ph),
+                    [q_channel or "jd"] + _b) or []]
+        return {"ok": True, "columns": [{"name": h} for h in headers], "total": len(rows),
+                "expiry_skus": sorted(set(_expiry))}
     except Exception as e:
         return {"ok": False, "error": "文件解析失败: %s" % str(e)[:200]}
 

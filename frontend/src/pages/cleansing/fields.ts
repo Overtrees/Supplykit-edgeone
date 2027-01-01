@@ -48,6 +48,7 @@ export interface CleanseData {
   error?: string
   message?: string
   columns?: ColumnInfo[]
+  expiry_skus?: string[]
   total?: number
   preview?: Record<string, unknown>[]
   success?: number

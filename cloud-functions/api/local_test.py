@@ -5758,6 +5758,11 @@ try:
           not _bad_ins, str(_bad_ins))
     check("§15.221 record_freshness 取库里真实 MAX(业务日期)",
           "MAX(ordered_at)" in open("routes/common.py", encoding="utf-8").read())
+    check("§15.260 库存新鲜度随出入库流水派生(不只认快照导入)",
+          "库存新鲜度随源数据同步" in _src210 and "_flow_days" in _src210)
+    _cl260 = open("routes/cleansing.py", encoding="utf-8").read()
+    check("§15.260 detect 复用后端解析回效期 SKU(xlsx 同路)",
+          '"expiry_skus": sorted(set(_expiry))' in _cl260 and "expiry_managed='yes'" in _cl260)
 except Exception as _e210b:
     check("§15.221 新鲜度静态断言无异常", False, str(_e210b)[:200])
 

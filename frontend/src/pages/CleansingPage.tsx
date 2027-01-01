@@ -174,7 +174,7 @@ export default function CleansingPage() {
 
     try {
       const r = await uploadRawBytes<CleanseData>(
-        '/api/cleansing/detect',
+        '/api/cleansing/detect?q_target=' + tt + '&q_channel=' + ch,
         buf || (fBuf ? new Blob([fBuf]) : file),
         60000,
       )
@@ -226,36 +226,9 @@ export default function CleansingPage() {
         }
       }
       setMp(a)
-      // 映射联动同步(选文件进映射页阶段): 出入库解析文件 SKU 集, 回查商品效期标记
-      setExpirySkus([])
-      if (tt === 'inbound' || tt === 'outbound') {
-        try {
-          const _skuCol = Object.keys(a).find(k => a[k]?.target === 'sku')
-          const _buf = buf || (file instanceof Blob ? await file.arrayBuffer() : null)
-          if (_skuCol && _buf) {
-            const _text = new TextDecoder('utf-8').decode(_buf as ArrayBuffer)
-            const _lines = _text.split(/\r?\n/).filter(x => x.trim())
-            const _head = (_lines[0] || '').split(',').map(x => x.trim().replace(/^"|"$/g, ''))
-            const _idx = _head.indexOf(_skuCol)
-            if (_idx >= 0) {
-              const _skus = new Set<string>()
-              for (const _ln of _lines.slice(1)) {
-                const _v = (_ln.split(',')[_idx] || '').trim().replace(/^"|"$/g, '')
-                if (_v) _skus.add(_v)
-              }
-              const _r = await api.get<{ items?: { sku?: string; expiry_managed?: string }[] }>(
-                '/api/products?channel=' + ch + '&page=1&page_size=20000',
-              )
-              const _hit = (_r.data?.items || [])
-                .filter(p => p.expiry_managed === 'yes' && p.sku && _skus.has(p.sku))
-                .map(p => p.sku as string)
-              setExpirySkus([...new Set(_hit)])
-            }
-          }
-        } catch (e) {
-          // 回查失败不拦导入流程(维持可选), 与后端事后警告口径一致
-        }
-      }
+      // 映射联动同步(选文件进映射页阶段): detect 复用后端既有解析(csv/xlsx 同路)
+      // 回效期 SKU 集; 旧实现前端按 CSV 文本重解析原始字节, xlsx 解不出。
+      setExpirySkus(Array.isArray(d.expiry_skus) ? d.expiry_skus : [])
       goStep(1) // 停步映射字段界面, 用户确认/补映射后手动预览(智能识别仅辅助)
       setBs('')
       if (Object.keys(a).length > 0) toast.success(t('cl.detected_n', { n: Object.keys(a).length }))

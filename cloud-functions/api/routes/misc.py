@@ -857,6 +857,21 @@ def data_freshness(channel: str = "jd"):
                      "last_import_at": str(r.get("last_import_at") or "")[:19],
                      "last_biz_date": str(r.get("last_biz_date") or "")[:10],
                      "days": _d, "level": _lvl(_d, _dtp)}
+    # 2027-01-01 库存新鲜度随源数据同步: 自有仓可用量是期初+出入库流水派生,
+    #   不是只认库存快照导入。快照停在 2026-11-09(53 天), 但出入库流水已更新到
+    #   12-29 并重算库存, 旧口径把待处理/健康/断货三指标全拖红。
+    #   派生口径: 流水路径天数=max(最近一次相关导入年龄, 流水业务覆盖日期年龄)
+    #   (导旧文件不假新鲜); 快照路径=快照导入年龄; 取较新者。平台/B仓仍只认快照。
+    _inv = src.get("inventory")
+    if _inv:
+        _flows = [src[k] for k in ("inbound", "outbound") if src.get(k)]
+        _cov = max([f["last_biz_date"] for f in _flows if f.get("last_biz_date")] or [""])
+        _imps = [x["last_import_at"] for x in [_inv] + _flows if x.get("last_import_at")]
+        if _cov and _imps:
+            _flow_days = max([d for d in (_days(max(_imps)), _days(_cov)) if d is not None] or [None])
+            if _flow_days is not None and (_inv["days"] is None or _flow_days < _inv["days"]):
+                _inv.update({"days": _flow_days, "level": _lvl(_flow_days, "inventory"),
+                             "last_biz_date": _cov, "last_import_at": max(_imps)})
     # 缺失源也要可见(2026-11-16): 「从未导入」不等于「新鲜」。
     #   原实现只返回**有记录**的源 —— jd 9 类只有 3 类, other 只有 3 类,
     #   另外几类在弹层里连一行都没有, 用户看不出"少了一半"。

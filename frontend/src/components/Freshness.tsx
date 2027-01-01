@@ -15,6 +15,7 @@ export type FreshData = {
     days: number | null
     level: number
     last_biz_date: string
+    last_import_at?: string
   }>
   metrics: Array<{ key: string; label: string; days: number | null; level: number; from: string }>
   staleLevel: number
@@ -200,7 +201,8 @@ export function FreshPopover({
               <div key={s2.doc_type} className="fresh-row">
                 <span className="fresh-label">{s2.label}</span>
                 <span className="fresh-value" style={{ color: LEVEL_COLOR[s2.level] }}>
-                  {s2.last_biz_date || '—'} · {fmtDays(s2.days)}
+                  {s2.last_biz_date || (s2.last_import_at || '').slice(0, 10) || '—'} ·{' '}
+                  {fmtDays(s2.days)}
                 </span>
               </div>
             ))}
