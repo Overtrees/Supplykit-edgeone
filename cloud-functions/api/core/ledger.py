@@ -381,12 +381,17 @@ def _write_month(period, channel, warehouse_type, rows):
     args = [(period, channel, warehouse_type, x["sku"], x["barcode"], x["warehouse"],
              int(x["begin"]), int(x["in"]), int(x["out"]), int(x["end"]),
              str(x.get("src") or "derived"), period_bounds(period)[1]) for x in rows]
-    executemany("INSERT INTO inventory_month(period, channel, warehouse_type, sku, barcode, "
-                "warehouse, begin_qty, in_qty, out_qty, end_qty, src, closed, as_of) "
-                "VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,1,%s) "
-                "ON DUPLICATE KEY UPDATE begin_qty=VALUES(begin_qty), in_qty=VALUES(in_qty), "
-                "out_qty=VALUES(out_qty), end_qty=VALUES(end_qty), src=VALUES(src), "
-                "closed=VALUES(closed), as_of=VALUES(as_of), updated_at=NOW()", args)
+    # 分块 500 行: pymysql executemany 把 INSERT 改写成单条多值语句,
+    # 10100 行一条 = 13 万参数巨型 SQL, TiDB 解析/执行超 Makers 120 秒
+    # (2027-01-01 §15.255 后重结仍 504 实证); 分块后约 20 条, 语义等价。
+    for j in range(0, len(args), 500):
+        executemany("INSERT INTO inventory_month(period, channel, warehouse_type, sku, barcode, "
+                    "warehouse, begin_qty, in_qty, out_qty, end_qty, src, closed, as_of) "
+                    "VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,1,%s) "
+                    "ON DUPLICATE KEY UPDATE begin_qty=VALUES(begin_qty), in_qty=VALUES(in_qty), "
+                    "out_qty=VALUES(out_qty), end_qty=VALUES(end_qty), src=VALUES(src), "
+                    "closed=VALUES(closed), as_of=VALUES(as_of), updated_at=NOW()",
+                    args[j:j + 500])
     return len(args)
 
 
