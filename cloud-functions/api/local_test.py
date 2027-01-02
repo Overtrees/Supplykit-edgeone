@@ -4592,11 +4592,29 @@ try:
 
     _u = {"sku": "S1", "barcode": "", "kind": _SM.DIM_WH, "warehouse": "北京仓",
           "warehouse_type": "platform", "avail": 10, "transit": 0, "manual_safety": 0}
-    check("S3 安全线: 手工 safety_qty>0 优先于 ds×周期",
-          _SM.safety_line(100.0, 12, 50)[0] == 50
-          and _SM.safety_line(100.0, 12, 50)[1] == "manual", "手工线没生效")
-    check("S3 安全线: 手工为 0 表示没设过, 走动态线",
-          _SM.safety_line(2.0, 12, 0) == (24.0, "dynamic"), "把 0 当成设了 0 天")
+    check("§15.269 安全线: 动态 ds×周期优先, 手工值不覆盖",
+          _SM.safety_line(100.0, 12, 50) == (1200.0, "dynamic")
+          and _SM.safety_line(2.0, 12, 999) == (24.0, "dynamic"), "手工线仍在覆盖动态线")
+    check("§15.269 安全线: 无日销/周期不可算时手工备选兜底",
+          _SM.safety_line(0.0, 12, 50) == (50.0, "manual")
+          and _SM.safety_line(2.0, 0, 50) == (50.0, "manual"), "手工备选没兜底")
+    check("§15.269 安全线: 手工为 0 表示没设过, 无动态则无线",
+          _SM.safety_line(0.0, 12, 0) == (0.0, "none"), "把 0 当成设了线")
+    from routes.replenishment import safety_line as _repl_safety_line
+    check("§15.269 安全线: 补货委托同一口径(动态优先/手工兜底)",
+          _repl_safety_line(10.0, 7, 999) == 70.0
+          and _repl_safety_line(0.0, 7, 50) == 50.0, "补货口径分叉")
+    from routes.cleansing import _parse_table as _pt
+    _th, _tr = _pt("# safety_qty 手工备选，动态优先\nsku,warehouse,safety_qty\nSKU1,华东仓,50\n".encode("utf-8-sig"), "t.csv")
+    check("§15.269 模板注释: # 行不污染表头与数据行",
+          _th == ["sku", "warehouse", "safety_qty"] and len(_tr) == 1
+          and _tr[0]["safety_qty"] == "50", str((_th, _tr)))
+    _dead_src = "".join(open(_f, encoding="utf-8").read() for _f in (
+        "routes/replenishment.py", "routes/purchase_calc.py",
+        "routes/dashboard_stock_risk.py", "core/rule_eval.py"))
+    check("§15.269 死累加零残留: safety 不再 SUM/累加",
+          "SUM(safety_qty)" not in _dead_src and '["safety"] +=' not in _dead_src
+          and "safety += " not in _dead_src, "死累加残留")
     check("S3 判定: 可用=0 → 断货(不混进低库存)",
           _SM.judge(dict(_u, avail=0), 100.0, _p, "jd")["state"] == _SM.ST_OUT)
     check("S3 判定: 无日销 → idle(有库存也不判不健康)",

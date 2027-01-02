@@ -830,7 +830,7 @@ def _adjust_inventory(channel, deltas, evaluate_skus=None):
         executemany("UPDATE inventory SET available_qty=GREATEST(0, available_qty+%s) WHERE id=%s", _upd)
     if _ins:
         # 2026-11-06 审计 P1-33: safety_qty 硬编码 10 → 0。原 10 会让每条新建库存行自带
-        #   "手工安全线 10", 一旦启用"手工 >0 优先于动态线"的口径, 动态线对所有新行永久失效。
+        #   "手工安全线 10" 冒充用户设过备选线, 无日销时会被误认兜底。
         #   DDL 本就是 DEFAULT 0(见 schema_create.py:53/77), 这里与 DDL 对齐。
         # 2026-11-06 S5/P0-5: 裸 INSERT → ON DUPLICATE 增量 —— 并发两片同时建同一行时,
         #   后到者不再 1062 也不覆盖, 而是把自己的 delta 加上去(uq_inventory_biz 五维键兜底)。

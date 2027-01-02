@@ -363,7 +363,7 @@ def _q_inventory(channel):
     #   而这里的两处消费方(_health_index 分档、低库存计数)只用 sku/仓型/可用量,
     #   barcode/warehouse 供 _check_cols 断言保留。缺货列表(dashboard.py 另一处)仍用全列。
     # 2026-11-06 S3: 补 in_transit_qty / safety_qty —— 判定口径是"覆盖量(可用+在途) vs
-    #   安全线(手工优先, 否则 ds×周期)", 没有这两列就只能拿 avail 单打独斗(旧的错口径)。
+    #   安全线(动态 ds×周期优先, 手工备选兜底)", 没有这两列就只能拿 avail 单打独斗(旧的错口径)。
     #   两列 int 在 9 万行上约 +1MB, 换来与告警规则同源 —— 值得。
     _rows = query("SELECT sku, COALESCE(barcode,'') AS barcode, warehouse, warehouse_type, "
                   "available_qty, in_transit_qty, safety_qty FROM inventory WHERE channel=%s",

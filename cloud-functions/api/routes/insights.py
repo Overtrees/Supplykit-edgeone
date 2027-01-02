@@ -66,7 +66,7 @@ def slow_moving(channel: str = "jd", page: int = 0, page_size: int = 0,
     rows = query(
         "SELECT i.sku AS sku, COALESCE(i.barcode,'') AS barcode, MAX(i.product_name) AS product_name, "
         "MAX(i.warehouse_type) AS warehouse_type, "
-        "SUM(i.available_qty) AS available_qty, SUM(i.safety_qty) AS safety_qty, "
+        "SUM(i.available_qty) AS available_qty, MAX(i.safety_qty) AS safety_qty, "
         "MAX(CASE WHEN COALESCE(i.barcode,'')='' "
         "         THEN GREATEST(COALESCE(_ex.d,''), COALESCE(_ag.d,'')) "
         "         ELSE COALESCE(_ex.d,'') END) AS last_sale "
@@ -356,7 +356,7 @@ def inventory_with_sales(wh_type: str = "own", channel: str = "jd", page: int = 
         _bm = batch_map.get((sku, _bc1)) or batch_map.get(sku) or {}
         _wt3 = str(r.get("warehouse_type") or "")
         _per3 = _pur_period if _wt3 == "own" else (_bbcc_period if mode == "bbcc" else _trad_period)
-        _dyn_safety = round(ds * _per3, 1) if ds > 0 and _per3 > 0 else 0
+        _dyn_safety = _M.safety_line(ds, _per3, int(r.get("safety_qty") or 0))[0]
         # 2026-11-04 平均库存法(用户定案):
         #   期末 = 期初 + 当月入库 - 当月出库 (期初取导入原值, 不反推)
         #   平均库存 = (期初 + 期末) / 2

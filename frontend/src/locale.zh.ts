@@ -288,6 +288,8 @@ export const zh: Record<string, string> = {
   'tpl.tp_date': '日期',
   'tpl.add_cf': '+ 添加自定义字段',
   'tpl.close': '关闭',
+  'tpl.safety_note':
+    'safety_qty 手工备选，留空按动态安全线',
   'tpl.req': '(必)',
   'tpl.opt': '(选)',
   'common.deleted': '已删除',

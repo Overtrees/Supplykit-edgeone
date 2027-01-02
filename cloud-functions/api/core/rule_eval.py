@@ -438,7 +438,7 @@ def evaluate_stock_skus(channel, limit=300000, mode=None, skus=None, only_ats=No
                     _health = (_health_index(channel) or {}).get("score")
             except Exception as _e:
                 try_err("rules", "评估健康分降级", _e)
-        # SKU 聚合(avail/transit/safety) 已由前面的 GROUP BY 算好(见 `_agg`), 这里只补供应商映射
+        # SKU 聚合(avail/transit) 已由前面的 GROUP BY 算好(见 `_agg`), 这里只补供应商映射
         _prod_sup = {}
         try:
             for _pb in _BATCHES:
@@ -547,14 +547,13 @@ def evaluate_stock_skus(channel, limit=300000, mode=None, skus=None, only_ats=No
             for _ab in _BATCHES:
                 for _ra in _scoped(
                         "SELECT sku, IFNULL(SUM(available_qty),0) AS av, "
-                        "IFNULL(SUM(in_transit_qty),0) AS tr, IFNULL(SUM(safety_qty),0) AS sf "
+                        "IFNULL(SUM(in_transit_qty),0) AS tr "
                         "FROM inventory WHERE channel=%s AND warehouse IS NOT NULL AND warehouse!=''",
                         " GROUP BY sku", _ab):
                     _ska = str(_ra.get("sku") or "")
                     if _ska:
                         _agg[_ska] = {"avail": int(_ra.get("av") or 0),
-                                  "transit": int(_ra.get("tr") or 0),
-                                  "safety": int(_ra.get("sf") or 0)}
+                                  "transit": int(_ra.get("tr") or 0)}
         except Exception as _eag:
             try_err("rules", "超卖基准库存汇总降级(available_stock 可能为 0)", _eag)
     # 规则求值仍然吃"行"形态(condition_json 里写的是 inv.* / own.*), 这里把单元映射回行:
@@ -667,8 +666,8 @@ def evaluate_stock_skus(channel, limit=300000, mode=None, skus=None, only_ats=No
                     #   只记平台仓) → 上面 _ds>0 永远不成立 → 规则页"周转天数"字段在 own 维度恒缺失,
                     #   用户选中即静默失效。own 的语义等价量 = 自有可用 ÷ 下游日销(= own.cover_days)。
                     base.setdefault("inv", {})["turnover_days"] = float(base["own"]["cover_days"])
-                # 安全线: 手工 safety_qty>0 优先, 否则 ds×周期(周期按桶类型: BC/平台=补货周期,
-                #   自有仓=采购周期)。ds≤0 → 0(无销量不触发低库存告警, 去静态噪音)
+                # 安全线: 动态 ds×周期优先(周期按桶类型: BC/平台=补货周期, 自有仓=采购周期),
+                #   手工 safety_qty 仅动态不可算时备选兜底(core.metrics 单一口径)
                 base["inv"]["safety_qty"] = _v["line"]
                 base["inv"]["adj_dos"] = _v["adj_dos"]
                 base["inv"]["buffer"] = _v["buffer"]

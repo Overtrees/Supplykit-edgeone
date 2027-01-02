@@ -291,7 +291,7 @@ def _stock_risk(channel, full: int = 0, legacy: bool = False, limit: int = 0, of
         if wt in ("platform", "platform_b"):
             st = bc_total.setdefault((sku, _bc), {"available": 0, "safety": 0, "transit": 0, "ct": 0})
             st["available"] += qty
-            st["safety"] += safety
+            st["safety"] = max(st["safety"], safety)  # 手工备选线取 max, 不相加
             # 链路: 供应商统一发 B 仓 → B→C 调拨补 C 缺口 → BC 供应的在途仅 B 仓行(供应商→B)
             # + C 仓行 c_transit(B→C 调拨); C 仓行 in_transit(直发)在 BBCC 链路无业务含义
             if wt == "platform_b":
@@ -332,7 +332,7 @@ def _stock_risk(channel, full: int = 0, legacy: bool = False, limit: int = 0, of
         a_rate = accel.get(sku, 1.0)
         ds_eff = ds * factor_trad * a_rate
         adj_dos = (avail + tty * _otif(sku) + ctt) / ds_eff
-        buffer = avail / max(max(safety_line(ds, lit_trad), _ss_dyn(sku, lit_trad)), 1)
+        buffer = avail / max(max(safety_line(ds, lit_trad, safety), _ss_dyn(sku, lit_trad)), 1)
         inc, lv = _grade(adj_dos, buffer, lit_trad)
         if inc:
             c_items.append({"sku": sku, "barcode": _bc or (pmap.get(sku) or {}).get("barcode", ""),
@@ -355,7 +355,7 @@ def _stock_risk(channel, full: int = 0, legacy: bool = False, limit: int = 0, of
         if avail <= 0 and not include_avail_zero:
             continue
         adj_dos = (avail + st["transit"] * _otif(sku) + st["ct"]) / (ds * factor_bbcc * accel.get(sku, 1.0))
-        buffer = avail / max(max(safety_line(ds, lit_bbcc), _ss_dyn(sku, lit_bbcc)), 1)
+        buffer = avail / max(max(safety_line(ds, lit_bbcc, safety), _ss_dyn(sku, lit_bbcc)), 1)
         inc, lv = _grade(adj_dos, buffer, lit_bbcc)
         if inc:
             bc_items.append({"sku": sku, "barcode": _bc or (pmap.get(sku) or {}).get("barcode", ""),
@@ -380,7 +380,7 @@ def _stock_risk(channel, full: int = 0, legacy: bool = False, limit: int = 0, of
         if avail <= 0 and not include_avail_zero:
             continue
         adj_dos = (avail + tty * _otif(sku)) / (ds * factor_trad * accel.get(sku, 1.0))
-        buffer = avail / max(max(safety_line(ds, lit_trad), _ss_dyn(sku, lit_trad)), 1)
+        buffer = avail / max(max(safety_line(ds, lit_trad, safety), _ss_dyn(sku, lit_trad)), 1)
         inc, lv = _grade(adj_dos, buffer, lit_trad)
         if inc:
             own_items.append({"sku": sku, "barcode": _bc or (pmap.get(sku) or {}).get("barcode", ""),

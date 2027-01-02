@@ -173,7 +173,11 @@ export default function TemplateManageDialog({ tt, onClose }: Props) {
                 )
                 // 第二行示例: 仅必选列给样例, 可选列留空
                 const sample = _cols.map(([, target]) => _ex[String(target)] || '')
-                const csv = '\uFEFF' + head.join(',') + '\n' + sample.join(',') + '\n'
+                // 库存类模板首行注释手工安全线口径; 后端解析跳过 # 行, 不污染导入
+                const _note = ['inventory', 'platform_inv', 'inventory_b'].includes(tt)
+                  ? '# ' + t('tpl.safety_note') + '\n'
+                  : ''
+                const csv = '\uFEFF' + _note + head.join(',') + '\n' + sample.join(',') + '\n'
                 const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
                 const url = URL.createObjectURL(blob)
                 const a = document.createElement('a')
@@ -189,6 +193,11 @@ export default function TemplateManageDialog({ tt, onClose }: Props) {
               {t('tpl.dl_csv')}
             </button>
           </div>
+          {['inventory', 'platform_inv', 'inventory_b'].includes(tt) && (
+            <div style={{ fontSize: 12, color: 'var(--muted2)', margin: '2px 0 8px' }}>
+              {t('tpl.safety_note')}
+            </div>
+          )}
           {/* 模板区 */}
           <div className="tpl-section-title">{t('tpl.mine')}</div>
           <div style={{ marginBottom: 8 }}>

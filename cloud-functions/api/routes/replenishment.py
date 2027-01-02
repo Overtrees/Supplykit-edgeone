@@ -71,15 +71,14 @@ def get_replenishment_suggestions(days: int = 28, source: str = "", mode: str = 
     return ok(_d, **_hd)
 
 
-def safety_line(ds, lead):
-    """动态安全线(可售天数 ≥ 补货周期): ds × lead
+def safety_line(ds, lead, manual=0):
+    """安全线(委托 core.metrics 单一口径): 动态 ds × lead 优先, 手工备选兜底。
 
     引用补货参数按模式区分: bbcc lead=b_to_c_days+c_safety_days / 传统 lead=lead_time_days;
-    无日销(ds<=0) → 0(静态 safety_qty 已退役, 全链路动态口径)
+    无日销/周期不可算时才认手工 safety_qty(>0), 与看板/规则/采购同口径。
     """
-    if ds <= 0:
-        return 0.0
-    return round(ds * lead, 1)
+    from core.metrics import safety_line as _core_safety_line
+    return _core_safety_line(ds, lead, manual)[0]
 
 
 def _trad_suggested(ds, lead, safety_days, avail, transit):
@@ -290,7 +289,7 @@ def _build_repl(channel, mode):
                 a["avail"] += qty
                 a["transit"] += tty
                 a["c_transit"] += ctt
-                a["safety"] += saf
+                a["safety"] = max(a["safety"], saf)  # 手工备选线多行取 max, 不相加
         for (sku, _bc), st in agg.items():
             avail, c_transit, transit, safety = st["avail"], st["c_transit"], st["transit"], st["safety"]
             # 动态安全线周期(一盘货): C周期=b_to_c+c_safety, B周期=ship_to_b+safety_multiplier, 全周期=C+B
@@ -423,7 +422,7 @@ def _build_repl(channel, mode):
                 "sku": sku, "barcode": _bc or prod.get("barcode", ""),
                 "product_name": prod.get("product_name", ""), "brand": prod.get("brand", ""),
                 "store": prod.get("store", ""), "category": prod.get("category", ""),
-                "available_qty": avail, "safety_qty": round(ds * _full_period, 1) if ds > 0 else 0,
+                "available_qty": avail, "safety_qty": safety_line(ds, _full_period, safety),
                 "in_transit_qty": transit,
                 "c_transit": c_transit, "b_transit": b_in_transit,
                 "b_stock": b_available, "c_stock": avail, "b_gap": b_gap,
@@ -446,7 +445,7 @@ def _build_repl(channel, mode):
         # 传统: 逐仓(物化表逐仓行 cut 列——已含削峰+shrink, 与原 _wh_sm+shrink 口径一致)
         tw90 = int(cfg.get("turnover_warning_90") or 90)
         # 安全天数口径(与 bbcc 同构): mode_traditional_safety_multiplier → cfg["safety_multiplier"]
-        # 静态 inventory.safety_qty 不再参与补货量(早期遗留, 仅看板断货卡/低库存规则作兜底)
+        # 手工 safety_qty 仅备选兜底(动态优先), 不参与需求驱动的补货量公式
         safety_days = float(cfg.get("safety_multiplier") or 0)
         for r in inv:
             if r.get("warehouse_type") != "platform":
@@ -489,7 +488,7 @@ def _build_repl(channel, mode):
                 "sku": sku, "barcode": _bc or prod.get("barcode", ""),
                 "product_name": prod.get("product_name", ""), "brand": prod.get("brand", ""),
                 "store": prod.get("store", ""), "warehouse": wh, "category": prod.get("category", ""),
-                "available_qty": avail, "safety_qty": round(ds * _trad_period, 1) if ds > 0 else 0,
+                "available_qty": avail, "safety_qty": safety_line(ds, _trad_period, int(r.get("safety_qty") or 0)),
                 "in_transit_qty": transit,
                 "effective_safety": effective_safety,
                 "daily_sales": round(ds, 1), "daily_sales_7": round(w7, 1),
@@ -566,7 +565,7 @@ def _inventory(channel, mode="bbcc"):
         _rows = query(
             "SELECT sku, COALESCE(barcode,'') AS barcode, warehouse_type, "
             "SUM(available_qty) AS available_qty, SUM(in_transit_qty) AS in_transit_qty, "
-            "SUM(c_transit) AS c_transit, SUM(safety_qty) AS safety_qty "
+            "SUM(c_transit) AS c_transit, MAX(safety_qty) AS safety_qty "
             "FROM inventory WHERE channel=%s AND warehouse_type IN ('platform','platform_b') "
             "GROUP BY sku, barcode, warehouse_type", [channel])
         _cc(_rows, ("barcode",), "repl", "补货物料")

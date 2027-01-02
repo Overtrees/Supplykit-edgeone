@@ -285,6 +285,8 @@ export const en: Record<string, string> = {
   'tpl.tp_date': 'Date',
   'tpl.add_cf': '+ Add custom field',
   'tpl.close': 'Close',
+  'tpl.safety_note':
+    'safety_qty manual fallback; blank uses dynamic safety line',
   'tpl.req': '(req.)',
   'tpl.opt': '(opt.)',
   'common.deleted': 'Deleted',

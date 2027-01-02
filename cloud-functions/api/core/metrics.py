@@ -3,7 +3,7 @@
 ## 它回答三个问题
 
 1. **这个桶卖多快**(`ds`): 维度由"判定对象"决定, **只有 69码 可降级**。
-2. **该备多少**(`safety_line`): `ds × 周期`; 手工 `safety_qty > 0` 优先。
+2. **该备多少**(`safety_line`): 动态线 `ds × 周期` 优先; 手工 `safety_qty` 仅备选兜底。
 3. **够不够**(`judge`): 可用为 0 → 断货; 覆盖量 < 安全线 → 低库存。
 
 ## 为什么必须有它
@@ -58,7 +58,7 @@ DIM_OWN = "own"   # 自有仓(集货仓): 逐仓一个单元, 判的是"给下�
 ST_OUT = "out"        # 可用 <= 0 —— 断货(单列, 不混进低库存)
 ST_LOW = "low"        # 覆盖量 < 安全线
 ST_OK = "ok"          # 覆盖量 >= 安全线
-ST_IDLE = "idle"      # 无日销(新品类/停售) → 安全线 0, 不判库存高低
+ST_IDLE = "idle"      # 无动态线且无手工备选 → 安全线 0, 不判库存高低
 ST_PAUSED = "paused"  # 商品停用 → 不进缺口
 
 # 健康 = ok + idle(无销量不判不健康) —— 与改动前 `_dyn<=0 or avail>=_dyn` 等价
@@ -574,23 +574,31 @@ def units(inv_rows, merge_bc=False, with_bc=False, drop_platform_b=False,
 
 # ── 安全线 / 判定 ────────────────────────────────────────────────
 def safety_line(ds, period, manual=0):
-    """安全线 = 手工 safety_qty(>0 时优先) 否则 ds × 周期
+    """安全线单一口径: 动态线 ds × 周期优先, 手工 safety_qty 仅备选兜底。
 
-    判 `> 0` 而不是"字段非空": 老数据里 `safety_qty` 默认 0 表示"没设过",
-    0 是合法的"不设线", 不能当成"设了 0 天"。
+    2027-01-02 定版: 全链路(看板/规则/补货/断货/采购/台账)同认本函数 ——
+    动态线可算(ds>0 且周期>0)时恒用动态线, 手工值不覆盖; 仅动态不可算
+    (无日销/周期未配)时手工值 >0 才兜底。判 `> 0` 而不是"字段非空":
+    老数据里 `safety_qty` 默认 0 表示"没设过", 0 是合法的"不设线"。
     返回 (线, 来源) —— 来源进日志, 让"这条为什么报警"可回答。
     """
+    try:
+        d = float(ds or 0)
+    except Exception:
+        d = 0.0
+    try:
+        p = float(period or 0)
+    except Exception:
+        p = 0.0
+    if d > 0 and p > 0:
+        return round(d * p, 1), "dynamic"
     try:
         m = float(manual or 0)
     except Exception:
         m = 0.0
     if m > 0:
         return m, "manual"
-    d = float(ds or 0)
-    p = float(period or 0)
-    if d <= 0 or p <= 0:
-        return 0.0, "none"
-    return round(d * p, 1), "dynamic"
+    return 0.0, "none"
 
 
 def classify(qty, cover, line, paused=False):

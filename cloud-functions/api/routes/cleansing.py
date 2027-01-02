@@ -111,6 +111,10 @@ def _parse_table(data: bytes, fname: str):
         headers = None
         rows = []
         for r in rows_iter:
+            # 模板注释行(首个非空单元格以 # 开头)跳过, 不当表头/数据
+            _first = next((str(c).strip() for c in r if c is not None and str(c).strip()), "")
+            if _first.startswith("#"):
+                continue
             if headers is None:
                 headers = [str(c).strip() if c is not None else "" for c in r]
                 continue
@@ -128,6 +132,9 @@ def _parse_table(data: bytes, fname: str):
     else:
         text = raw.decode("utf-8", errors="replace")
     text = text.replace("\x00", "")  # NUL 清洗
+    # 模板注释行(# 开头)先剔除再探测分隔符, 注释里的标点不干扰 Sniffer
+    text = "\n".join(_ln for _ln in text.splitlines()
+                     if not _ln.lstrip().startswith("#"))
     text = text.replace("\r\n", "\n").replace("\r", "\n")  # 2026-10-14 换行归一(\r 老Mac——csv universal newline 防 'new-line character seen')
     try:
         # 分隔符探测扩展到多平台导出常见分隔: 逗号/制表/分号/竖线/中文逗号顿号

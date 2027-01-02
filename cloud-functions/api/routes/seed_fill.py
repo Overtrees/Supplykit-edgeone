@@ -1035,7 +1035,7 @@ def _seed_alerts():
       - 周期 period = core.metrics.periods(replenishment_config): bbcc 全周期 12 天
         (b_to_c 3 + c_safety 3 + ship_to_b 3 + safety_multiplier 3)、传统 9 天
         (lead_time 6 + safety_multiplier 3)、自有仓采购周期 17 天
-        (purchase_lead 14 + purchase_safety 3)。手工 safety_qty>0 优先 --
+        (purchase_lead 14 + purchase_safety 3)。动态优先、手工仅备选兜底 --
         seed 数据手工值恒为 0, 故恒走动态。
       - 安全线 line = ds x period(core.metrics.safety_line, 保留 1 位小数)。
       - 触发: 可售 + 在途 < 安全线 -- 与低库存规则

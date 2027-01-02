@@ -91,6 +91,7 @@ export const INV_FIELDS = [
   { t: 'turnover_days', l: 'turnover_days', tp: 'number' },
   { t: 'c_transit', l: 'c_transit', tp: 'number' },
   { t: 'locked_qty', l: 'locked_qty', tp: 'number' },
+  // 手工安全线(备选): 动态线(日销×周期)优先, 仅动态不可算时兜底; 留空/0=不设
   { t: 'safety_qty', l: 'safety_qty', tp: 'number' },
   { t: 'weight', l: 'weight', tp: 'number' },
   { t: 'volume', l: 'volume', tp: 'number' },

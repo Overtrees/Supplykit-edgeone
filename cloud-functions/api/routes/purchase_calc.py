@@ -102,7 +102,7 @@ def _build_purchase(channel, mode, days=28, with_alerts=False):
         query,
         "SELECT sku, COALESCE(barcode,'') AS bc, warehouse_type, "
         "SUM(available_qty) AS available_qty, SUM(in_transit_qty) AS in_transit_qty, "
-        "SUM(safety_qty) AS safety_qty, MAX(safety_days) AS safety_days, "
+        "MAX(safety_qty) AS safety_qty, MAX(safety_days) AS safety_days, "
         "MIN(CASE WHEN warehouse_type='own' THEN warehouse END) AS warehouse "
         "FROM inventory WHERE channel=%s AND (warehouse_type<>'platform_b' OR %s=1) "
         "GROUP BY sku, bc, warehouse_type", [channel, _inc_b])
@@ -211,7 +211,7 @@ def _build_purchase(channel, mode, days=28, with_alerts=False):
         tty = int(i.get("in_transit_qty") or 0)
         st["available"] += qty
         st["transit"] += tty
-        st["safety"] += int(i.get("safety_qty") or 0)
+        st["safety"] = max(st["safety"], int(i.get("safety_qty") or 0))  # 手工备选线取 max
         sd = float(i.get("safety_days") or 0)
         if sd > st["safety_days"]:
             st["safety_days"] = sd
@@ -241,6 +241,7 @@ def _build_purchase(channel, mode, days=28, with_alerts=False):
                 cache[key] = fallback
         return cache[key]
 
+    from core import metrics as _M  # 安全线单一口径(动态优先/手工备选), 不依赖季节系数导入成败
     result = []
     for (sku, _bc), st in inv.items():
         # 2026-10-29 按 69码: 有码读按码日销, 缺失则**降级**读合计(不含69)
@@ -313,7 +314,7 @@ def _build_purchase(channel, mode, days=28, with_alerts=False):
             "own_available": st["own_avail"], "own_transit": st["own_transit"],
             "b_transit": st["b_transit"], "plat_available": st["plat_avail"],
             "plat_transit": st["plat_transit"], "b_available": st["b_avail"],
-            "safety_qty": round(ds * _purchase_period, 1), "daily_sales": ds,
+            "safety_qty": _M.safety_line(ds, _purchase_period, st["safety"])[0], "daily_sales": ds,
             "daily_sales_14": round(_src14, 1), "daily_sales_28": round(_src28, 1),
             # 2026-11-16 长基准: 近 56 天(8 周, 恰为 28 的 2 倍)cut 日均, 同粒度同口径。
             #   原键 `daily_sales_60` 装的是 `fused`(14/28 融合值): 名字说 60 天、内容不是;
