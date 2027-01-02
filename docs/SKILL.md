@@ -1,12 +1,12 @@
 ---
 name: supplykit
-description: "SupplyKit 开发手册(EdgeOne Makers + TiDB 原生)。含七条业务口径、24 个 APIRouter / 34 路由文件的架构事实、Makers 框架坑位、七步交付闭环(preflight 八步门禁 → 回归 → push_api → 部署判据 → 冒烟)、缓存/切线与 schema 版本铁律、UI 规范要点、失败模式黑名单。当用户提到 SupplyKit、补货建议、采购建议、数据清洗、规则引擎、看板、BBCC/传统补货、滞销、进销存、告警、GMV、TiDB、EdgeOne Makers、supplykit.top 时触发。"
+description: "SupplyKit 开发手册(EdgeOne Makers + TiDB 原生)。含七条业务口径、24 个 APIRouter / 34 路由文件的架构事实、Makers 框架坑位、七步交付闭环(preflight 九步门禁 → 回归 → push_api → 部署判据 → 冒烟)、缓存/切线与 schema 版本铁律、UI 规范要点、失败模式黑名单。当用户提到 SupplyKit、补货建议、采购建议、数据清洗、规则引擎、看板、BBCC/传统补货、滞销、进销存、告警、GMV、TiDB、EdgeOne Makers、supplykit.top 时触发。"
 ---
 
 # SupplyKit 开发手册
 
 > 这是**入口索引**, 不是全量文档。每条只给判据、命令、禁止项; 根因与实测数据在
-> `docs/history/`（按日期分卷，索引见 `DEVELOPMENT.md` §12；编号自 2026-11-17 起连续唯一 §15.1~270，
+> `docs/history/`（按日期分卷，索引见 `DEVELOPMENT.md` §12；编号自 2026-11-17 起连续唯一 §15.1~271，
 > 直接按号定位），改动前精读对应章节。
 > 冲突时以**代码 + 用户最新指令**为准, 本文与 `CONTEXT.md` 同步维护。
 
@@ -27,7 +27,7 @@ description: "SupplyKit 开发手册(EdgeOne Makers + TiDB 原生)。含七条�
 ```bash
 cd /workspace/supplykit
 python3 scripts/env_check.py                  # 换机/新会话第一条: 缺凭据一次性列全
-bash scripts/preflight.sh                     # 八步门禁, 全绿才算可推(有 TIDB 凭据时含 SQL 冒烟)
+bash scripts/preflight.sh                     # 九步门禁, 全绿才算可推(有 TIDB 凭据时含 SQL 冒烟)
 cd cloud-functions/api && python3 local_test.py   # 单跑回归(注意目录!)
 cd cloud-functions/api && python3 local_test.py --sql-smoke  # 回归 + 真实 SQL 冒烟(需 TIDB_*)
 python3 scripts/push_api.py -m "feat(x): ..."     # 推送(= 触发部署)
@@ -122,14 +122,15 @@ cron **最小间隔一天**(`*/5` 实测不支持, 会致整组路由丢失)。*
 - **先把验收指标写成数字**("四维偏差 0 项" / "日均从 71.16 万降到 16.01 万"), 否则无法判断改完;
 - 涉及口径改动: 先确认七条口径哪条被触碰。
 
-### ② 本地验证(preflight 八步)
+### ② 本地验证(preflight 九步)
 
 ```bash
 bash scripts/preflight.sh
-# [1/8] 后端 Python 3.10 语法   [2/8] pyflakes(undefined name / 重定义)
-# [3/8] local_test 全量回归 (+SQL 冒烟)  [4/8] ESLint(含红线 C 禁 any)
-# [5/8] Prettier  [6/8] tsc  [7/8] vitest 单测
-# [8/8] i18n 门禁(红线 B: 中文硬编码为 0 + zh/en 键集相等 + 无死引用)
+# [1/9] 后端 Python 3.10 语法   [2/9] pyflakes(undefined name / 重定义)
+# [3/9] local_test 全量回归 (+SQL 冒烟)  [4/9] ESLint(含红线 C 禁 any)
+# [5/9] Prettier  [6/9] tsc  [7/9] vitest 单测
+# [8/9] i18n 门禁(红线 B: 中文硬编码为 0 + zh/en 键集相等 + 无死引用)
+# [9/9] 文档过时口径门禁(旧口径词表 / 编号指针 / 已完成待办残留)
 ```
 
 **规模 mock 不能省**: 单 SKU 样本会让批次/分摊/分组类缺陷全过(每次只走一条分支), 至少 ≥200 SKU 跑一轮。
@@ -362,7 +363,7 @@ summary/stock-risk/alerts 各算两遍。局部更快, 整站不可用。
 - 后端 `error` 字段是**诊断文本**, 允许中文; 但它不能是唯一用户提示 —— 前端展示时用 `t()` 的可读前缀, 或按接口返回的 `code` 本地化;
 - 判据: 改动文件里 `grep -nE "[\u4e00-\u9fa5]"` 的命中, 只应出现在注释与 `locale.ts` 内;
 - **可执行门禁(2026-11-05 接上)**: `python3 scripts/i18n_audit.py --gate`, 已进
-  `preflight.sh` 第 [8/8] 步与 CI `frontend` job —— 中文硬编码残留 > 0 / zh-en 键集不等 /
+  `preflight.sh` 第 [8/9] 步与 CI `frontend` job —— 中文硬编码残留 > 0 / zh-en 键集不等 /
   `t()` 引用了不存在的键 / 变量名遮蔽 `t` / 空串假翻译, 任一命中即 exit 1。
   逐条定位用 `--lines`, 按文件汇总 `--by-file`。
 - 死键(字典有但没被引用)只报数、不拦门禁。**当前基线 0 条**, 新增即说明有文案下线却没删词条。
@@ -373,7 +374,7 @@ summary/stock-risk/alerts 各算两遍。局部更快, 整站不可用。
   动态前缀 `col./fld./seg.` 不逐条判死, 由「产键函数是否还在」兜底;
   新增死键说明有文案下线却没删词条, 顺手清掉即可。
 - 判定自检: `python3 scripts/i18n_audit.py --selftest`(18 条正负例)。改扫描规则必先过它 ——
-  这条命令也进了 preflight [8/8] 与 CI, 自检红说明规则坏了, 后面的 PASS 不可信。
+  这条命令也进了 preflight [8/9] 与 CI, 自检红说明规则坏了, 后面的 PASS 不可信。
 
 **为什么较真**: 项目已有中英双份字典(1442 键), 但页面里仍散着大量中文字面量 —— 切到 EN 就是半中半英。新代码再堆硬编码, 这件事永远收不了口。
 
@@ -395,7 +396,7 @@ summary/stock-risk/alerts 各算两遍。局部更快, 整站不可用。
 
 - **门禁**: `frontend/.eslintrc.cjs` 的 `@typescript-eslint/no-explicit-any` 为 `error`,
   `npx eslint src` 必须 0 error; 共享契约集中放 `frontend/src/api/types.ts`。
-  执行位置: `preflight.sh` 第 [4/8] 步 + CI `frontend` job(`--max-warnings 0`)。
+  执行位置: `preflight.sh` 第 [4/9] 步 + CI `frontend` job(`--max-warnings 0`)。
 - **不许绕过**: `as unknown as any`、`@ts-ignore`、`// eslint-disable ...no-explicit-any` 一律视为违规。
 - **不造假严格**(§15.38): 动态数据用 `unknown` 索引签名如实表达"不知道", 不要为了过编译
   把字段声明成假的具体类型, 也不要用 `ReturnType<typeof JSON.parse>` 之类的 any 替身。

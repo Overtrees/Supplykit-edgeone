@@ -171,7 +171,7 @@ cd frontend && npm install && npm run dev
 # 3.10 语法门禁（部署前）
 python3 -c "import ast; ast.parse(open('cloud-functions/api/index.py').read(), feature_version=(3,10))"
 
-# 一键自检（语法 / pyflakes / 回归+SQL冒烟 / eslint / prettier / tsc / vitest / i18n 八步）
+# 一键自检（语法 / pyflakes / 回归+SQL冒烟 / eslint / prettier / tsc / vitest / i18n / 文档口径 九步）
 bash scripts/preflight.sh
 
 # 性能基准（改性能前后各跑一次，看末尾判据 PASS/FAIL）
@@ -194,5 +194,5 @@ python3 scripts/perf/run.py --list-md                  # 打印 docs/PERF.md 的
 
 ## 架构与技术细节
 
-[📐 架构与路由](docs/ARCHITECTURE.md) · [⚡ 性能基准](docs/PERF.md) · [📝 变更日志](CHANGELOG.md) · [🗂 变更史](docs/history/)（按日期分卷，25 卷 + 3 专题；各卷范围/节数以 [DEVELOPMENT.md §12](docs/DEVELOPMENT.md) 当前表为准，编号自 2026-11-17 起连续唯一 §15.1~270） · [🔧 开发规范](docs/DEVELOPMENT.md) · [🧭 项目技能 SKILL.md](docs/SKILL.md)（一屏速览：坑位/交付闭环/红线） · [🤖 CONTEXT.md](CONTEXT.md)（给 AI 助手的新会话引导）
+[📐 架构与路由](docs/ARCHITECTURE.md) · [⚡ 性能基准](docs/PERF.md) · [📝 变更日志](CHANGELOG.md) · [🗂 变更史](docs/history/)（按日期分卷，25 卷 + 3 专题；各卷范围/节数以 [DEVELOPMENT.md §12](docs/DEVELOPMENT.md) 当前表为准，编号自 2026-11-17 起连续唯一 §15.1~271） · [🔧 开发规范](docs/DEVELOPMENT.md) · [🧭 项目技能 SKILL.md](docs/SKILL.md)（一屏速览：坑位/交付闭环/红线） · [🤖 CONTEXT.md](CONTEXT.md)（给 AI 助手的新会话引导）
 

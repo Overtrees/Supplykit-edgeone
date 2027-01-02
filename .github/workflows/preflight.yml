@@ -30,6 +30,11 @@ jobs:
         run: python3 scripts/i18n_audit.py --selftest
       - name: i18n 门禁(中文硬编码为零 + zh/en 键集合相等 + 无死引用)
         run: python3 scripts/i18n_audit.py --gate
+      # 文档只进不出防线: 与本地 preflight [9/9] 同一脚本, 每推必跑
+      - name: 文档门禁自检(正负例)
+        run: python3 scripts/doc_gate.py --selftest
+      - name: 文档过时口径门禁(旧口径/编号指针/已完成待办)
+        run: python3 scripts/doc_gate.py --gate
 
   backend:
     name: 后端回归/审计

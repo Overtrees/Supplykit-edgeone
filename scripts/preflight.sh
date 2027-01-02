@@ -26,7 +26,7 @@ SKIP_SQL_SMOKE="${SKIP_SQL_SMOKE:-0}"
 echo "════════ SupplyKit preflight ════════"
 
 if [ "$SKIP_BACK" = "0" ]; then
-  echo "── [1/8] 后端 Python 3.10 语法门禁 ──"
+  echo "── [1/9] 后端 Python 3.10 语法门禁 ──"
   BAD=0
   for f in $(find "$API" -name "*.py"); do
     if ! python3 -c "import ast; ast.parse(open('$f').read(), feature_version=(3,10))" 2>"$API/../.syntax_err"; then
@@ -36,7 +36,7 @@ if [ "$SKIP_BACK" = "0" ]; then
   rm -f "$API/../.syntax_err"
   [ "$BAD" = "0" ] && echo "  ✓ 全部 .py 通过" || FAILS+=("后端语法")
 
-  echo "── [2/8] pyflakes 静态分析(治本: try 吞 NameError = 功能从未生效) ──"
+  echo "── [2/9] pyflakes 静态分析(治本: try 吞 NameError = 功能从未生效) ──"
   if command -v pyflakes >/dev/null 2>&1; then
     ERR=$(cd "$API" && pyflakes . 2>&1 | grep -vE "imported but unused|unable to detect undefined names" | grep -E "undefined name|redefin|used before assignment" || true)
     if [ -n "$ERR" ]; then
@@ -48,7 +48,7 @@ if [ "$SKIP_BACK" = "0" ]; then
     echo "  ⚠ pyflakes 未安装(apk add pyflakes)——跳过"
   fi
 
-  echo "── [3/8] local_test 回归 ──"
+  echo "── [3/9] local_test 回归 ──"
   # 2026-11-03 S3-4: 有 TIDB 凭据时在同一个进程里顺带做真实 SQL 冒烟(EXPLAIN) ——
   #   不能"另跑一遍", 冒烟复用的正是这次运行收集到的 SQL。没有凭据时显式说明未验证,
   #   绝不静默当作通过(否则又是一条"不跑的测试")。
@@ -76,7 +76,7 @@ if [ "$SKIP_BACK" = "0" ]; then
 fi
 
 if [ "$SKIP_FRONT" = "0" ]; then
-  echo "── [4/8] 前端 ESLint(默认 --max-warnings 0, 无警告才通过) ──"
+  echo "── [4/9] 前端 ESLint(默认 --max-warnings 0, 无警告才通过) ──"
   echo "  ⚠ iSH 沙箱内存受限, 全量扫描可能假通过/崩溃——权威 lint 门禁以 GitHub Actions(CI) 为准"
   if (cd "$FRONT" && npm run lint 2>&1 | grep -vE "expose_wasm|^$|^>" | grep -E "error|warning|✖|problem" ); then
     FAILS+=("eslint")
@@ -84,21 +84,21 @@ if [ "$SKIP_FRONT" = "0" ]; then
     echo "  ✓ lint 通过"
   fi
 
-  echo "── [5/8] 前端 Prettier 格式检查 ──"
+  echo "── [5/9] 前端 Prettier 格式检查 ──"
   if (cd "$FRONT" && npm run format:check 2>&1 | grep -vE "expose_wasm|^$|^>" | grep -iE "warn|error" ); then
     FAILS+=("prettier")
   else
     echo "  ✓ 格式合规"
   fi
 
-  echo "── [6/8] TypeScript 类型检查(tsc --noEmit) ──"
+  echo "── [6/9] TypeScript 类型检查(tsc --noEmit) ──"
   if (cd "$FRONT" && npx tsc --noEmit 2>&1 | grep -vE "expose_wasm" | grep -E "error TS"); then
     FAILS+=("tsc")
   else
     echo "  ✓ tsc 通过"
   fi
 
-  echo "── [7/8] 前端单元测试(vitest) ──"
+  echo "── [7/9] 前端单元测试(vitest) ──"
   # 2026-11-03 纳入门禁: 这套测试此前**从未被 preflight/CI 执行**, 于是攒下 12 个
   #   长期失败(Toast 假定时器 3 个 + 列定义数字过时 9 个)却无人知晓 —— 不跑的测试等于没有。
   _vt_out=$(cd "$FRONT" && npx vitest run 2>&1)
@@ -111,7 +111,7 @@ if [ "$SKIP_FRONT" = "0" ]; then
     FAILS+=("vitest")
   fi
 
-  echo "── [8/8] i18n 门禁(红线 B: 界面文案禁硬编码中文 / zh-en 键集合相等) ──"
+  echo "── [8/9] i18n 门禁(红线 B: 界面文案禁硬编码中文 / zh-en 键集合相等) ──"
   # 2026-11-05: 红线 B 长期是「有判据、没执行」—— scripts/i18n_audit.py 早就写好了 --gate,
   #   但 preflight 七步与 CI 都没调它, 于是红线只写在文档里。同理 §15.146「不跑的测试等于没有」。
   #   它 0.3s, 一并跑; 前端段被跳过时这条也跳过(扫的就是 frontend/src)。
@@ -133,6 +133,18 @@ if [ "$SKIP_FRONT" = "0" ]; then
     echo "  提示: python3 scripts/i18n_audit.py --lines  # 逐条 file:line"
     FAILS+=("i18n")
   fi
+fi
+
+echo "── [9/9] 文档过时口径门禁(旧口径词表 / 编号指针 / 已完成待办残留) ──"
+# 2027-01-02: 文档只进不出此前靠自觉核销; 现行文档旧口径再现、§15 指针过期、
+#   已知遗留留已完成条目, 任一即红。history 事件原文不扫。
+if ! python3 "$SK/scripts/doc_gate.py" --selftest >/dev/null; then
+  python3 "$SK/scripts/doc_gate.py" --selftest | grep -E "✗|自检:" | sed 's/^/  /'
+  FAILS+=("doc-gate-selftest")
+else
+  _doc_out=$(python3 "$SK/scripts/doc_gate.py" --gate 2>&1)
+  echo "$_doc_out" | sed 's/^/  /'
+  echo "$_doc_out" | grep -q "文档门禁: 通过" || FAILS+=("doc-gate")
 fi
 
 echo "═══════════════════════════════════"

@@ -2,7 +2,7 @@
 
 > **本册只回答"怎么写代码"**：规范 / 红线 / 流程 / 门禁。
 > 变更史（某天为什么这么改、踩了什么坑、实测数据）在 [`docs/history/`](history/)，按日期分卷；
-> 各卷范围/节数见本文 §12（索引真源）；编号自 2026-11-17 起连续唯一（§15.1~270），可直接按号定位。
+> 各卷范围/节数见本文 §12（索引真源）；编号自 2026-11-17 起连续唯一（§15.1~271），可直接按号定位。
 > UI 规则见 [`UI_DESIGN.md`](UI_DESIGN.md)；架构与数据流全景见 [`ARCHITECTURE.md`](ARCHITECTURE.md)；
 > **性能基线、机制边界与按页面的模块基准见 [`PERF.md`](PERF.md)（判据的可执行版是 `scripts/perf/run.py`）**；
 > 新会话入口读 [`../CONTEXT.md`](../CONTEXT.md)。
@@ -32,7 +32,7 @@ SupplyKit 是**电商供应链数据清洗 + 补货决策看板**，定位为 ER
 | 数据层 | pymysql + TiDB Cloud Serverless | `db.py` 原生数据层（无 ORM）；连接池用 `BoundedSemaphore` 名额 |
 | 部署 | EdgeOne Makers | Provider=Github → **只有 push 触发构建**，约 2~2.5 分钟 |
 | 定时 | `edgeone.json` schedules | **10 条硬上限**，`Asia/Shanghai` 显式时区 |
-| 质量 | preflight 八步 + CI | 语法 / pyflakes / 回归 / ESLint / Prettier / tsc / vitest / i18n |
+| 质量 | preflight 九步 + CI | 语法 / pyflakes / 回归 / ESLint / Prettier / tsc / vitest / i18n / 文档口径 |
 
 ---
 
@@ -135,7 +135,7 @@ supplykit/
 
 ```bash
 python3 scripts/env_check.py            # 换机/新会话第一条：缺凭据一次性列全
-bash scripts/preflight.sh               # 八步门禁，全绿才可推
+bash scripts/preflight.sh               # 九步门禁，全绿才可推
 python3 scripts/push_api.py -m "fix(x): ..."   # 推送 = 触发构建（github.com:443 在本沙箱不可达）
 python3 scripts/deploy_status.py        # 部署判据：Status=Success + Prod=yes + 远端内容与本地一致
 python3 scripts/smoke_check.py          # 线上冒烟：health 必须 JSON，变 HTML 就是路由丢了
@@ -286,7 +286,7 @@ python3 scripts/smoke_check.py          # 线上冒烟：health 必须 JSON，�
 ## 十二、变更史（已按日期拆分）
 
 > 2026-11-06 文档重构：当时把原 147 节 / 约 7,391 行按日期移入 `docs/history/`（**只移动未改写**）。
-> 下表是 **当前实际状态**：25 个日期分卷 + 3 个专题卷，270 节，章节号 §15.1~270 连续。
+> 下表是 **当前实际状态**：25 个日期分卷 + 3 个专题卷，271 节，章节号 §15.1~271 连续。
 > 「节数」口径 = 卷内 §15.x 章节标题数（正文里的交叉引用不计入）。
 > 2026-11-17 彻底去重（用户授权一次破例，仅改编号，标题文字与正文结论一字未动）：237 节按时间顺序从 §15.1 起连续重排；旧号 146~164、176 曾跨卷重号，68/69/70、166~170、172、174 从未定义；旧 §15.166~170 从未成文（重排后 166~170 号另有所指，不要混淆），见新 §15.182 注记，不要补写。
 
@@ -316,7 +316,7 @@ python3 scripts/smoke_check.py          # 线上冒烟：health 必须 JSON，�
 | 2026-12-30 | §15.250 ~ §15.251 | 2 | [history/2026-12-30.md](history/2026-12-30.md) |
 | 2026-12-31 | §15.252 ~ §15.254 | 3 | [history/2026-12-31.md](history/2026-12-31.md) |
 | 2027-01-01 | §15.255 ~ §15.262 | 8 | [history/2027-01-01.md](history/2027-01-01.md) |
-| 2027-01-02 | §15.263 ~ §15.270 | 8 | [history/2027-01-02.md](history/2027-01-02.md) |
+| 2027-01-02 | §15.263 ~ §15.271 | 9 | [history/2027-01-02.md](history/2027-01-02.md) |
 
 专题卷 3 个（不占日期分卷、不编 §15.x）：`changelog-2026-08~10.md`（跨月总览）、
 `bbcc-test-plan-2026-08.md`、`i18n-dead-keys-2026-11-05.md`。
