@@ -10,7 +10,8 @@ import {
   presetRequired,
   docTypeLabel,
 } from '../pages/cleansing/fields'
-import { t } from '../locale'
+import { getLocale, t } from '../locale'
+import { fieldLabelIn } from '../pages/cleansing/fieldNames'
 
 interface Props {
   tt: string
@@ -167,10 +168,14 @@ export default function TemplateManageDialog({ tt, onClose }: Props) {
                 const _cols = Object.entries(_src) // [label, target]
                 if (!_cols.length) return toast.error(t('tpl.no_preset'))
                 // 表头: 列名(必)/(选)——必选按业务导入链去重键/汇总必需字段
-                const head = _cols.map(
-                  ([label, target]) =>
-                    label + (_req.includes(String(target)) ? t('tpl.req') : t('tpl.opt')),
-                )
+                // 表头随界面语言: fieldLabelIn 出本地化列名(全部导入类型同机制),
+                // 自动映射按类型认中英标签+后缀(resolveAlias), 双语模板均可回导入
+                const head = _cols.map(([, target]) => {
+                  const _h =
+                    fieldLabelIn(getLocale(), String(target)) +
+                    (_req.includes(String(target)) ? t('tpl.req') : t('tpl.opt'))
+                  return _h.includes(',') ? '"' + _h.replace(/"/g, '""') + '"' : _h
+                })
                 // 第二行示例: 仅必选列给样例, 可选列留空
                 const sample = _cols.map(([, target]) => _ex[String(target)] || '')
                 // 库存类模板首行注释手工安全线口径; 后端解析跳过 # 行, 不污染导入

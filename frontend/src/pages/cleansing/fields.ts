@@ -1,4 +1,5 @@
 import { t } from '../../locale'
+import { FLD_EN, FLD_ZH } from './fieldNames'
 /**
  * 清洗导入的字段字典与预设(纯数据/纯函数, 无 React 依赖)。
  *
@@ -244,6 +245,9 @@ export const ALIAS = {
   是否效期管理: 'expiry_managed',
   效期管理: 'expiry_managed',
   是否管理效期: 'expiry_managed',
+  安全线: 'safety_qty',
+  安全库存: 'safety_qty',
+  手工安全线: 'safety_qty',
 }
 
 // 各导入类型专属字段集(下拉按类型过滤, 避免订单页出现库存/出入库无关字段)
@@ -575,4 +579,30 @@ export const ALIAS_EXT = {
   商品分类: 'category',
   category: 'category',
   品类: 'category',
+}
+
+
+/** 表头后缀(必)/(选)/(req.)/(opt.)剥离: 模板表头带后缀, 别名认裸名 */
+export const stripReqSuffix = (name: string) =>
+  String(name || '').replace(/\s*[（(](必|选|req\.?|opt\.?)[）)]\s*$/i, '').trim()
+
+/**
+ * 列名 → 目标字段(类型感知): 先认当前导入类型字段集的中英标签(fieldLabelIn 同源,
+ * 含安全线 Safety stock), 同名标签(金额/单价/店铺/状态/备注/入库日期)按类型消歧;
+ * 再认全局 ALIAS/ALIAS_EXT, 命中不在本类型字段集则不采纳。
+ */
+export function resolveAlias(tt: string, name: string): string {
+  const bare = stripReqSuffix(name)
+  const fields = (TARGET_FIELDS as Record<string, FieldDef[]>)[tt] || []
+  for (const f of fields) {
+    if (f.t === bare || FLD_ZH[f.t] === bare || FLD_EN[f.t] === bare) return f.t
+  }
+  const nk = _nk(bare)
+  for (const f of fields) {
+    if (_nk(f.t) === nk || _nk(FLD_ZH[f.t] || '') === nk || _nk(FLD_EN[f.t] || '') === nk)
+      return f.t
+  }
+  const g = ALIAS[bare] || ALIAS_EXT[nk]
+  if (g && (!fields.length || fields.some(f => f.t === g))) return g
+  return ''
 }

@@ -1,6 +1,6 @@
 import type { Dispatch, SetStateAction } from 'react'
 import { IconCheck, IconLightning } from '../../components/Icons'
-import { ALIAS, PRESET_REQUIRED, SYS_FIELDS, TARGET_FIELDS } from './fields'
+import { PRESET_REQUIRED, SYS_FIELDS, TARGET_FIELDS, resolveAlias } from './fields'
 import type { ColumnInfo, ColMapItem, CustomField } from './fields'
 import { fieldLabel } from './fieldNames'
 import { t } from '../../locale'
@@ -63,7 +63,7 @@ export default function MappingStep({
           </div>
         )}
         {cols.map(c => {
-          const matched = ALIAS[c.name]
+          const matched = resolveAlias(tt, c.name)
           // 2026-11-01 智能建议必须限定在当前导入类型内: 原回退全局 SYS_FIELDS
           //   → 订单文件里的"生产日期/到期日期"列会被提示"建议映射 prod_date/exp_date",
           //   但订单可选目标(TARGET_TARGETS.order)里没有这两项, 下拉根本选不到,
