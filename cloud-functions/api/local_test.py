@@ -705,6 +705,21 @@ check("App 把 loggedIn 传给 useFreshness(胶囊圆点的数据链)",
 check("useFreshness 会话内保鲜(切回前台重查+间隔轮询, 圆点随数据状态出现/消失)",
       "visibilitychange" in _src_fresh and "setInterval" in _src_fresh,
       "Freshness.tsx")
+# §15.263 新鲜度时间口径: 自然日差边界 + 双字段/指标更新时间形状锁
+from datetime import date as _date263
+from routes.misc import _fresh_days as _fd263
+check("§15.263 自然日差: 昨日23:59导入今早=1天/今日=0/同日业务与导入同数",
+      _fd263("2027-01-01 23:59:00", _date263(2027, 1, 2)) == 1
+      and _fd263("2027-01-02 00:01:00", _date263(2027, 1, 2)) == 0
+      and _fd263("2026-12-29", _date263(2027, 1, 2)) == 4, "misc._fresh_days")
+_src_misc263 = open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                 "routes", "misc.py"), encoding="utf-8").read()
+check("§15.263 源双字段 import_date/biz_date+content_old, 指标 updated_at/dep_biz_date",
+      '"import_date"' in _src_misc263 and '"biz_date"' in _src_misc263
+      and '"content_old"' in _src_misc263 and '"updated_at": _mat_at' in _src_misc263
+      and '"updated_at": _eval_at' in _src_misc263
+      and "fmtUpdated(m.updated_at)" in _src_fresh
+      and "fr.yesterday" in _src_fresh, "misc.py/Freshness.tsx")
 
 r = client.get("/replenishment-config/history?channel=jd", headers=AH)
 check("config history 200", r.status_code == 200 and r.json().get("ok") is True, r.text[:120])
@@ -5845,8 +5860,9 @@ try:
     # 判据必须**同时**看业务日期与导入时间(取更差): 只听导入时间 → "导旧文件"判新鲜;
     #   只听业务日期 → 库存/档案无此列。两处静态点: max(...) + 只认导入时间的白名单。
     _src210 = open("routes/misc.py", encoding="utf-8").read()
-    check("§15.221 新鲜度判据 = max(业务日期差, 导入时间差)",
-          "return max(_imp, _biz)" in _src210 and "_FRESH_IMPORT_ONLY" in _src210)
+    check("§15.263 新鲜度主天数认导入日自然日差, 业务截至单列 content_old 防假新鲜",
+          "_fresh_days" in _src210 and '"content_old"' in _src210
+          and "_FRESH_IMPORT_ONLY" in _src210)
     check("§15.221 新鲜度缺失源也进 sources(不再静默少一半)",
           "for _dtp in _FRESH_TTL:" in _src210 and '"missing": True' in _src210)
 
@@ -5861,7 +5877,7 @@ try:
     check("§15.221 record_freshness 取库里真实 MAX(业务日期)",
           "MAX(ordered_at)" in open("routes/common.py", encoding="utf-8").read())
     check("§15.260 库存新鲜度随出入库流水派生(不只认快照导入)",
-          "库存新鲜度随源数据同步" in _src210 and "_flow_days" in _src210)
+          "库存新鲜度随源数据同步" in _src210 and "_imp_days" in _src210)
     _cl260 = open("routes/cleansing.py", encoding="utf-8").read()
     check("§15.260 detect 复用后端解析回效期 SKU(xlsx 同路)",
           '"expiry_skus": sorted(set(_expiry))' in _cl260 and "expiry_managed='yes'" in _cl260)

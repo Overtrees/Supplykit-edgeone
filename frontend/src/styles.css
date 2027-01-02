@@ -2000,6 +2000,16 @@ td.col-code {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.fresh-main {
+  display: block;
+  text-align: right;
+}
+.fresh-sub {
+  display: block;
+  text-align: right;
+  font-size: var(--font-xs);
+  color: var(--muted2);
+}
 .fresh-empty {
   font-size: var(--font-sm);
   color: var(--muted2);

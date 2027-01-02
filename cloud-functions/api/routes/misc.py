@@ -751,6 +751,17 @@ def _fresh_ttl(doc_type):
     return _FRESH_TTL.get(str(doc_type or ""), _FRESH_TTL_DEFAULT)
 
 
+def _fresh_days(s, today):
+    """自然日差纯函数: 日期相减, 昨日 23:59 导入今早=1。"""
+    if not s:
+        return None
+    try:
+        from datetime import datetime as _dt2
+        return max((today - _dt2.strptime(str(s)[:10], "%Y-%m-%d").date()).days, 0)
+    except Exception:
+        return None
+
+
 def _fresh_level(days, doc_type=""):
     """天数 → 档位(0 正常 / 1 橙 / 2 红)。阈值按源分档, 纯函数便于回归直测。"""
     if days is None:
@@ -785,36 +796,28 @@ def data_freshness(channel: str = "jd"):
         try_err('misc', '新鲜度查询降级', _e)
 
     def _days(s):
-        """天数差: 兼容 'YYYY-MM-DD HH:MM:SS' 与 'YYYY-MM-DDTHH:MM:SS'(MySQL MAX() 返回 T 分隔)"""
-        if not s:
-            return None
-        _t = str(s)[:19].replace("T", " ")
-        for _fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
-            try:
-                _d = _dt.strptime(_t, _fmt).replace(tzinfo=CN_TZ)
-                return max(int((_now - _d).total_seconds() // 86400), 0)
-            except Exception:
-                continue
-        return None
+        """自然日差(上海日期相减): 昨日 23:59 导入今早=1 天(昨天), 不按满 24 小时取整。
+        兼容 'YYYY-MM-DD HH:MM:SS' 与 'YYYY-MM-DDTHH:MM:SS'(MySQL MAX() 返回 T 分隔)。"""
+        return _fresh_days(s, _now.date())
 
     def _lvl(d, doc_type=""):
         """天数 → 档位。阈值按源分档(见 `_FRESH_TTL`), 不再一刀切 7 天。"""
         return _fresh_level(d, doc_type)
 
     def _days_of(_r):
-        """该源停更天数 = max(业务日期差, 导入时间差)
-
-        两者都要看: 只听导入时间 → "导旧文件"判新鲜; 只听业务日期 → 档案/库存无此列。
-        业务日期天然滞后的源(`_FRESH_IMPORT_ONLY`)只认导入时间。
-        """
-        _dtp = str(_r.get("doc_type") or "")
+        """主天数认导入日(自然日差); 无导入记账才回退业务日期。
+        业务覆盖日期单列 biz_days/content_old, 不混进主天数(防同日两数),
+        但内容超红线仍标橙防导旧文件假新鲜。"""
         _imp = _days(_r.get("last_import_at"))
-        _biz = None if _dtp in _FRESH_IMPORT_ONLY else _days(_r.get("last_biz_date"))
-        if _imp is None:
-            return _biz
-        if _biz is None:
+        if _imp is not None:
             return _imp
-        return max(_imp, _biz)
+        return _days(_r.get("last_biz_date"))
+
+    def _biz_days_of(_r):
+        _dtp = str(_r.get("doc_type") or "")
+        if _dtp in _FRESH_IMPORT_ONLY and _dtp != "inventory":
+            return None
+        return _days(_r.get("last_biz_date"))
 
     # 2026-10-29 兜底: data_freshness 无记录(新表/历史数据) → 从业务表 MAX(业务日期) 反推
     # 用**预置完整 SQL 字符串**(不做 % 格式化, 避免与 WHERE 内 %s 冲突)
@@ -853,10 +856,15 @@ def data_freshness(channel: str = "jd"):
         _dtp = str(r.get("doc_type") or "")
         # 天数 = 业务日期差 与 导入时间差 的**更差者**(内容旧就是旧, 不问谁导的)
         _d = _days_of(r)
+        _bd = _biz_days_of(r)
+        _cold = bool(_bd is not None and _bd > _fresh_ttl(_dtp)[1])
         src[_dtp] = {"doc_type": _dtp, "label": _LBL.get(_dtp, _dtp),
                      "last_import_at": str(r.get("last_import_at") or "")[:19],
+                     "import_date": str(r.get("last_import_at") or "")[:10],
                      "last_biz_date": str(r.get("last_biz_date") or "")[:10],
-                     "days": _d, "level": _lvl(_d, _dtp)}
+                     "biz_date": str(r.get("last_biz_date") or "")[:10],
+                     "days": _d, "biz_days": _bd, "content_old": _cold,
+                     "level": max(_lvl(_d, _dtp), 1 if _cold else 0)}
     # 2027-01-01 库存新鲜度随源数据同步: 自有仓可用量是期初+出入库流水派生,
     #   不是只认库存快照导入。快照停在 2026-11-09(53 天), 但出入库流水已更新到
     #   12-29 并重算库存, 旧口径把待处理/健康/断货三指标全拖红。
@@ -868,10 +876,16 @@ def data_freshness(channel: str = "jd"):
         _cov = max([f["last_biz_date"] for f in _flows if f.get("last_biz_date")] or [""])
         _imps = [x["last_import_at"] for x in [_inv] + _flows if x.get("last_import_at")]
         if _cov and _imps:
-            _flow_days = max([d for d in (_days(max(_imps)), _days(_cov)) if d is not None] or [None])
-            if _flow_days is not None and (_inv["days"] is None or _flow_days < _inv["days"]):
-                _inv.update({"days": _flow_days, "level": _lvl(_flow_days, "inventory"),
-                             "last_biz_date": _cov, "last_import_at": max(_imps)})
+            _imp_days = _days(max(_imps))
+            if _imp_days is not None and (_inv["days"] is None or _imp_days < _inv["days"]):
+                _bd = _days(_cov)
+                _cold = bool(_bd is not None and _bd > _fresh_ttl("inventory")[1])
+                _inv.update({"days": _imp_days,
+                             "level": max(_lvl(_imp_days, "inventory"), 1 if _cold else 0),
+                             "last_biz_date": _cov, "biz_date": _cov, "biz_days": _bd,
+                             "content_old": _cold,
+                             "last_import_at": max(_imps),
+                             "import_date": max(_imps)[:10]})
     # 缺失源也要可见(2026-11-16): 「从未导入」不等于「新鲜」。
     #   原实现只返回**有记录**的源 —— jd 9 类只有 3 类, other 只有 3 类,
     #   另外几类在弹层里连一行都没有, 用户看不出"少了一半"。
@@ -879,8 +893,10 @@ def data_freshness(channel: str = "jd"):
     for _dtp in _FRESH_TTL:
         if _dtp not in src:
             src[_dtp] = {"doc_type": _dtp, "label": _LBL.get(_dtp, _dtp),
-                         "last_import_at": "", "last_biz_date": "",
-                         "days": None, "level": 0, "missing": True}
+                         "last_import_at": "", "import_date": "",
+                         "last_biz_date": "", "biz_date": "",
+                         "days": None, "biz_days": None, "content_old": False,
+                         "level": 0, "missing": True}
     # 缺记录 = 从未导入 → 视为未知(不报红, 避免新部署全红)
     def _worse(*keys):
         """取依赖源中最差(天数最大); 用于指标级推导"""
@@ -897,11 +913,41 @@ def data_freshness(channel: str = "jd"):
         return {"days": best["days"], "level": _lvl(best["days"], best.get("doc_type")),
                 "from": "/".join(names[:2])}
 
+    # 指标实际更新时间: GMV 认看板物化 built_at, 告警/健康/断货认最近评估完成
+    # (增量 cleansing_eval / 全量 rule_eval 取新)。读侧聚合, 失败回退空串不拖垮面板。
+    _mat_at = ""
+    _eval_at = ""
+    try:
+        _r = _q("SELECT MAX(JSON_UNQUOTE(JSON_EXTRACT(value,'$.built_at'))) AS m "
+                "FROM analysis_cache WHERE `key` LIKE %s",
+                ["dmat|dash_summary|dash_summary|" + (channel or "jd") + "|%"])
+        if _r:
+            _mat_at = str((_r[0] or {}).get("m") or "")[:19]
+    except Exception as _e:
+        try_err('misc', '新鲜度物化时间降级', _e)
+    try:
+        _r = _q("SELECT MAX(updated_at) AS m FROM sync_tasks WHERE channel=%s "
+                "AND task_type IN ('cleansing_eval','rule_eval') AND status='done'",
+                [channel or "jd"])
+        if _r:
+            _eval_at = str((_r[0] or {}).get("m") or "")[:19]
+    except Exception as _e:
+        try_err('misc', '新鲜度评估时间降级', _e)
+
+    def _dep_biz(*keys):
+        _ds = [src[k]["biz_date"] for k in keys
+               if src.get(k) and src[k].get("biz_date")]
+        return min(_ds) if _ds else ""
+
     metrics = [
-        {"key": "gmv", "label": "上月 GMV", **_worse("order")},
-        {"key": "pending", "label": "待处理告警", **_worse("order", "inventory")},
-        {"key": "health", "label": "库存健康", **_worse("inventory", "order")},
-        {"key": "risk", "label": "濒临断货", **_worse("inventory", "order")},
+        {"key": "gmv", "label": "上月 GMV", "updated_at": _mat_at,
+         "dep_biz_date": _dep_biz("order"), **_worse("order")},
+        {"key": "pending", "label": "待处理告警", "updated_at": _eval_at,
+         "dep_biz_date": _dep_biz("order", "inventory"), **_worse("order", "inventory")},
+        {"key": "health", "label": "库存健康", "updated_at": _eval_at,
+         "dep_biz_date": _dep_biz("inventory", "order"), **_worse("inventory", "order")},
+        {"key": "risk", "label": "濒临断货", "updated_at": _eval_at,
+         "dep_biz_date": _dep_biz("inventory", "order"), **_worse("inventory", "order")},
     ]
     lv = 0
     for s in src.values():

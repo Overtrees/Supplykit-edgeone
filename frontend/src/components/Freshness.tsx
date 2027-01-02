@@ -16,8 +16,20 @@ export type FreshData = {
     level: number
     last_biz_date: string
     last_import_at?: string
+    import_date?: string
+    biz_date?: string
+    biz_days?: number | null
+    content_old?: boolean
   }>
-  metrics: Array<{ key: string; label: string; days: number | null; level: number; from: string }>
+  metrics: Array<{
+    key: string
+    label: string
+    days: number | null
+    level: number
+    from: string
+    updated_at?: string
+    dep_biz_date?: string
+  }>
   staleLevel: number
 }
 
@@ -27,7 +39,22 @@ const LEVEL_COLOR = ['var(--muted2)', 'var(--warning)', 'var(--danger)']
 const fmtDays = (d: number | null): string => {
   if (d === null || d === undefined) return t('fr.unknown')
   if (d <= 0) return t('fr.today')
+  if (d === 1) return t('fr.yesterday')
   return t('fr.days_ago', { n: d })
+}
+
+// 指标实际更新时间: 今天显时刻, 跨日显日期+自然日差
+const fmtUpdated = (at?: string): string => {
+  if (!at) return t('fr.unknown')
+  const d = at.slice(0, 10)
+  const today = new Date()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const todayStr = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`
+  if (d === todayStr) return t('fr.updated_today', { time: at.slice(11, 16) })
+  const diff = Math.round(
+    (new Date(todayStr + 'T00:00:00').getTime() - new Date(d + 'T00:00:00').getTime()) / 86400000,
+  )
+  return `${d} · ${fmtDays(Math.max(diff, 0))}`
 }
 
 // loggedIn: 取数时机必须与登录态对齐(2026-12-01 根治看板胶囊圆点不出)。
@@ -188,8 +215,12 @@ export function FreshPopover({
               <div key={m.key} className="fresh-row">
                 <span className="fresh-label">{m.label}</span>
                 <span className="fresh-value" style={{ color: LEVEL_COLOR[m.level] }}>
-                  {fmtDays(m.days)}
-                  {m.from ? ` · ${m.from}` : ''}
+                  <span className="fresh-main">{fmtUpdated(m.updated_at)}</span>
+                  {m.dep_biz_date ? (
+                    <span className="fresh-sub">
+                      {t('fr.dep_until', { date: m.dep_biz_date.slice(5) })}
+                    </span>
+                  ) : null}
                 </span>
               </div>
             ))}
@@ -201,8 +232,15 @@ export function FreshPopover({
               <div key={s2.doc_type} className="fresh-row">
                 <span className="fresh-label">{s2.label}</span>
                 <span className="fresh-value" style={{ color: LEVEL_COLOR[s2.level] }}>
-                  {s2.last_biz_date || (s2.last_import_at || '').slice(0, 10) || '—'} ·{' '}
-                  {fmtDays(s2.days)}
+                  <span className="fresh-main">
+                    {s2.import_date || s2.biz_date || s2.last_biz_date || '—'} · {fmtDays(s2.days)}
+                    {s2.content_old ? (
+                      <span style={{ color: 'var(--warning)' }}> · {t('fr.content_old')}</span>
+                    ) : null}
+                  </span>
+                  {s2.biz_date && s2.biz_date !== s2.import_date ? (
+                    <span className="fresh-sub">{t('fr.data_until', { date: s2.biz_date })}</span>
+                  ) : null}
                 </span>
               </div>
             ))}
