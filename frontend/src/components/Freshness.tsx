@@ -19,7 +19,6 @@ export type FreshData = {
     import_date?: string
     biz_date?: string
     biz_days?: number | null
-    content_old?: boolean
     import_level?: number
     biz_level?: number
     derived?: boolean
@@ -263,12 +262,6 @@ export function FreshPopover({
                     {s2.missing
                       ? `— · ${t('fr.never_imported')}`
                       : `${s2.import_date || s2.biz_date || s2.last_biz_date || '—'} · ${fmtDays(s2.days)}`}
-                    {s2.content_old ? (
-                      <span style={{ color: LEVEL_COLOR[s2.biz_level ?? 1] }}>
-                        {' '}
-                        · {t('fr.content_old')}
-                      </span>
-                    ) : null}
                   </span>
                   {s2.missing ? (
                     <span className="fresh-sub">{t('fr.no_record')}</span>

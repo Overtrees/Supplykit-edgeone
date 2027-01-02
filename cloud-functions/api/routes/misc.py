@@ -775,16 +775,6 @@ _FRESH_ORDER = ("order", "inventory", "platform_inv", "inventory_b",
                 "inbound", "outbound", "gmv_flow", "product", "supplier")
 
 
-def _fresh_content_old(import_days, biz_days, doc_type=""):
-    """「内容旧」只标假新鲜: 导入仍新(未超橙线)但内容覆盖已超红线。
-
-    导入本身已旧时主行天数/颜色已说明, 再叠标记是冗余(§15.264)。
-    无导入记账(import_days=None, 主天数回退业务日)同样不标。"""
-    if import_days is None or biz_days is None:
-        return False
-    _warn, _err = _fresh_ttl(doc_type)
-    return import_days <= _warn and biz_days > _err
-
 
 @router.get("/data-freshness")
 @traced
@@ -822,8 +812,7 @@ def data_freshness(channel: str = "jd"):
 
     def _days_of(_r):
         """主天数认导入日(自然日差); 无导入记账才回退业务日期。
-        业务覆盖日期单列 biz_days/content_old, 不混进主天数(防同日两数),
-        但内容超红线仍标橙防导旧文件假新鲜。"""
+        业务覆盖日期单列 biz_days 次行, 不混进主天数(防同日两数);总档仍认更差者防假新鲜。"""
         _imp = _days(_r.get("last_import_at"))
         if _imp is not None:
             return _imp
@@ -873,14 +862,12 @@ def data_freshness(channel: str = "jd"):
         # 天数 = 业务日期差 与 导入时间差 的**更差者**(内容旧就是旧, 不问谁导的)
         _d = _days_of(r)
         _bd = _biz_days_of(r)
-        _imp_days = _days(r.get("last_import_at"))
-        _cold = _fresh_content_old(_imp_days, _bd, _dtp)
         src[_dtp] = {"doc_type": _dtp, "label": _LBL.get(_dtp, _dtp),
                      "last_import_at": str(r.get("last_import_at") or "")[:19],
                      "import_date": str(r.get("last_import_at") or "")[:10],
                      "last_biz_date": str(r.get("last_biz_date") or "")[:10],
                      "biz_date": str(r.get("last_biz_date") or "")[:10],
-                     "days": _d, "biz_days": _bd, "content_old": _cold,
+                     "days": _d, "biz_days": _bd,
                      "import_level": _lvl(_d, _dtp), "biz_level": _lvl(_bd, _dtp),
                      "derived": False,
                      # 总档认导入与内容更差者(导旧文件不假新鲜), 行内分开着色
@@ -898,7 +885,7 @@ def data_freshness(channel: str = "jd"):
         _inv = {"doc_type": "inventory", "label": _LBL["inventory"],
                 "last_import_at": "", "import_date": "", "last_biz_date": "",
                 "biz_date": "", "days": None, "biz_days": None,
-                "content_old": False, "import_level": 0, "biz_level": 0,
+                "import_level": 0, "biz_level": 0,
                 "derived": False, "level": 0}
         src["inventory"] = _inv
     if _inv:
@@ -908,14 +895,12 @@ def data_freshness(channel: str = "jd"):
             _imp_days = _days(max(_imps))
             if _imp_days is not None and (_inv["days"] is None or _imp_days < _inv["days"]):
                 _bd = _days(_cov)
-                _cold = _fresh_content_old(_imp_days, _bd, "inventory")
                 _inv.update({"days": _imp_days,
                              "level": max(_lvl(_imp_days, "inventory"), _lvl(_bd, "inventory")),
                              "import_level": _lvl(_imp_days, "inventory"),
                              "biz_level": _lvl(_bd, "inventory"),
                              "derived": True,
                              "last_biz_date": _cov, "biz_date": _cov, "biz_days": _bd,
-                             "content_old": _cold,
                              "last_import_at": max(_imps),
                              "import_date": max(_imps)[:10]})
     # 缺失源也要可见(2026-11-16): 「从未导入」不等于「新鲜」。
@@ -927,14 +912,14 @@ def data_freshness(channel: str = "jd"):
             src[_dtp] = {"doc_type": _dtp, "label": _LBL.get(_dtp, _dtp),
                          "last_import_at": "", "import_date": "",
                          "last_biz_date": "", "biz_date": "",
-                         "days": None, "biz_days": None, "content_old": False,
+                         "days": None, "biz_days": None,
                          "import_level": 0, "biz_level": 0, "derived": False,
                          "level": 0, "missing": True}
     # 缺记录 = 从未导入 → 视为未知(不报红, 避免新部署全红)
     def _worse(*keys):
         """指标依赖判色认业务覆盖最差档(无覆盖语义的源认导入天数)。
 
-        今天导旧文件时导入天数=0, 只认导入会把指标洗灰, 与内容旧口径相反;
+        今天导旧文件时导入天数=0, 只认导入会把指标洗灰;
         认覆盖则依赖截至行着色、更新时间恒灰, 红的是谁一眼可分(§15.264)。"""
         best = None
         names = []

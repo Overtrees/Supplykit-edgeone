@@ -714,18 +714,18 @@ check("§15.263 自然日差: 昨日23:59导入今早=1天/今日=0/同日业务
       and _fd263("2026-12-29", _date263(2027, 1, 2)) == 4, "misc._fresh_days")
 _src_misc263 = open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                  "routes", "misc.py"), encoding="utf-8").read()
-check("§15.263 源双字段 import_date/biz_date+content_old, 指标 updated_at/dep_biz_date",
+check("§15.263 源双字段 import_date/biz_date, 指标 updated_at/dep_biz_date",
       '"import_date"' in _src_misc263 and '"biz_date"' in _src_misc263
-      and '"content_old"' in _src_misc263 and '"updated_at": _mat_at' in _src_misc263
+      and '"content_old"' not in _src_misc263 and "fr.content_old" not in _src_fresh
+      and '"updated_at": _mat_at' in _src_misc263
       and '"updated_at": _eval_at' in _src_misc263
       and "fmtUpdated(m.updated_at)" in _src_fresh
       and "fr.yesterday" in _src_fresh, "misc.py/Freshness.tsx")
-# §15.264 内容旧只标假新鲜 + 依赖判色认覆盖 + 固定行序/派生标注/未知区分
-from routes.misc import _fresh_content_old as _fco264, _FRESH_ORDER as _fo264
-check("§15.264 内容旧仅假新鲜(导入新内容旧标/导入已旧不叠/无记账不标)",
-      _fco264(1, 4, "inventory") is True and _fco264(0, 60, "order") is True
-      and _fco264(4, 4, "order") is False and _fco264(None, 60, "order") is False
-      and _fco264(2, 4, "order") is False, "misc._fresh_content_old")
+# §15.264 依赖判色认覆盖 + 固定行序/派生标注/未知区分; §15.266 内容旧标记全删
+from routes.misc import _FRESH_ORDER as _fo264
+check("§15.266 内容旧标记全删(后端字段/函数与前端渲染零残留)",
+      "_fresh_content_old" not in _src_misc263 and "content_old" not in _src_fresh,
+      "misc.py/Freshness.tsx")
 check("§15.264 固定行序+dep_from/dep_level+derived/missing 字段, 前端按钮语义与安全区单算",
       _fo264[0] == "order" and len(_fo264) == 9
       and '"dep_from"' in _src_misc263 and '"derived": True' in _src_misc263
@@ -5874,8 +5874,8 @@ try:
     # 判据必须**同时**看业务日期与导入时间(取更差): 只听导入时间 → "导旧文件"判新鲜;
     #   只听业务日期 → 库存/档案无此列。两处静态点: max(...) + 只认导入时间的白名单。
     _src210 = open("routes/misc.py", encoding="utf-8").read()
-    check("§15.263 新鲜度主天数认导入日自然日差, 业务截至单列 content_old 防假新鲜",
-          "_fresh_days" in _src210 and '"content_old"' in _src210
+    check("§15.263 新鲜度主天数认导入日自然日差, 业务截至单列次行",
+          "_fresh_days" in _src210 and '"content_old"' not in _src210
           and "_FRESH_IMPORT_ONLY" in _src210)
     check("§15.221 新鲜度缺失源也进 sources(不再静默少一半)",
           "for _dtp in _FRESH_TTL:" in _src210 and '"missing": True' in _src210)

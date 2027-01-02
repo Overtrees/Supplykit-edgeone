@@ -67,7 +67,6 @@ export const en: Record<string, string> = {
   'fr.updated_today': 'Updated today {time}',
   'fr.dep_until': '{from} until {date}',
   'fr.data_until': 'Data until {date}',
-  'fr.content_old': 'Stale content',
   'fr.never_imported': 'Never imported',
   'fr.no_record': 'No import record',
   'fr.flow_until': 'Flow import · data until {date}',

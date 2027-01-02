@@ -142,7 +142,6 @@ describe('FreshPopover §15.264 呈现', () => {
           import_date: '2026-12-29',
           biz_date: '2026-12-29',
           biz_days: 4,
-          content_old: false,
         },
       ],
     }

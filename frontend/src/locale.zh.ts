@@ -72,7 +72,6 @@ export const zh: Record<string, string> = {
   'fr.updated_today': '今天 {time} 更新',
   'fr.dep_until': '{from}截至 {date}',
   'fr.data_until': '数据截至 {date}',
-  'fr.content_old': '内容旧',
   'fr.never_imported': '未导入',
   'fr.no_record': '无导入记录',
   'fr.flow_until': '流水导入 · 数据截至 {date}',
