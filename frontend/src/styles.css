@@ -2007,6 +2007,8 @@ td.col-code {
   /* 值列防截断(§15.264): 放宽上限并允许换行, 不再 ellipsis 吃掉尾部 */
   max-width: min(64vw, 280px);
   font-size: var(--font-sm);
+  /* 日期/时刻等宽数字(§15.265 对齐 UI_DESIGN §五) */
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 .fresh-main {

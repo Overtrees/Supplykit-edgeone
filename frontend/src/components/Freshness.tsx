@@ -177,7 +177,7 @@ export function FreshPopover({
       {/* 遮罩(项目范式: ConfirmDialog / Dashboard 底部弹窗一致) */}
       <div
         onClick={onClose}
-        style={{ position: 'fixed', inset: 0, zIndex: 4000, background: 'transparent' }}
+        style={{ position: 'fixed', inset: 0, zIndex: 9998, background: 'transparent' }}
       />
       {/* 面板容器 — 底部居中浮起(非贴底全宽) */}
       <div
@@ -186,7 +186,7 @@ export function FreshPopover({
           left: 0,
           right: 0,
           bottom: 'calc(env(safe-area-inset-bottom) + 14px)',
-          zIndex: 4001,
+          zIndex: 9999,
           display: 'flex',
           justifyContent: 'center',
           padding: '0 14px',
