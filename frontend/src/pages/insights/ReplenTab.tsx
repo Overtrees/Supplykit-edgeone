@@ -6,7 +6,7 @@ import {
   IconUndo,
 } from '../../components/Icons'
 import EmptyState from '../../components/EmptyState'
-import { StaleDot } from '../../components/Freshness'
+import { StaleDot, staleScope } from '../../components/Freshness'
 import ErrorRetry from '../../components/ErrorRetry'
 import { t } from '../../locale'
 import { colLabel } from '../../components/colLabels'
@@ -132,8 +132,10 @@ export default function ReplenTab(props: Props) {
           · {t('ins.showing_cols', { v: visCols.length, all: currentCols.length })}
           {insightSearch ? ` · "${insightSearch}"` : ''}
           <StaleDot
-            level={fresh?.staleLevel || 0}
-            days={Math.max(...(fresh?.sources || []).map(s => s.days ?? 0), 0)}
+            level={staleScope(fresh, 'replen').level}
+            days={staleScope(fresh, 'replen').days}
+            label={staleScope(fresh, 'replen').culprit}
+            extra={staleScope(fresh, 'replen').extra}
           />
         </span>
         {replenMode === 'bbcc' && orderedKeys.length > 0 && (

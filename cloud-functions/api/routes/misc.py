@@ -730,10 +730,10 @@ def flow_records_list(target: str = "inbound", page: int = 1, page_size: int = 5
 # 现在: 天数取「业务日期差」与「导入时间差」的**更差者**(内容旧就是旧, 不问谁导的);
 #      阈值按该源真实更新节奏分档, 日更源 1 天就橙。
 _FRESH_TTL = {          # doc_type → (转橙, 转红) 天数
-    "order": (1, 3),           # 订单: 日更, 隔一天没单就是异常
-    "inventory": (1, 3),       # 库存快照: 日更
-    "platform_inv": (1, 3),
-    "inventory_b": (1, 3),
+    "order": (1, 4),           # 订单: 日更, ≥5 天红(吸收长假+漏导一天, 橙不变保提醒)
+    "inventory": (1, 4),       # 库存快照: 日更
+    "platform_inv": (1, 4),
+    "inventory_b": (1, 4),
     "inbound": (7, 30),        # 出入库流水: 随业务发生, 一周没动静正常
     "outbound": (7, 30),
     "gmv_flow": (30, 60),      # 回款: 按月导入(上月 GMV), 月中差 15 天是常态
@@ -768,6 +768,46 @@ def _fresh_level(days, doc_type=""):
         return 0
     _warn, _err = _fresh_ttl(doc_type)
     return 0 if days <= _warn else (1 if days <= _err else 2)
+
+# §15.267 收窄版: 页眉只认日更关键源全档, 回款/档案/流水封顶橙(面板行内红保留);
+# 页内按依赖分工, 补货含 product 橙封顶。库存业务覆盖是出入库流水派生,
+# 认流水阈值 7/30 不封顶(停更超月仍红), 不再套日更阈值放大。
+_FRESH_DAILY = ("order", "inventory", "platform_inv", "inventory_b")
+_FRESH_SCOPES = {
+    "header": tuple((k, k in _FRESH_DAILY) for k in ("order", "inventory", "platform_inv", "inventory_b",
+                "inbound", "outbound", "gmv_flow", "product", "supplier")),
+    "orders": (("order", True),),
+    "inventory": (("inventory", True), ("platform_inv", True), ("inventory_b", True)),
+    "replen": (("order", True), ("inventory", True), ("platform_inv", True),
+               ("inventory_b", True), ("product", False)),
+}
+
+
+def _fresh_biz_level(days, doc_type=""):
+    """业务覆盖档: 库存覆盖源于出入库流水, 认流水阈值; 其余认本源阈值。"""
+    return _fresh_level(days, "inbound" if doc_type == "inventory" else doc_type)
+
+
+def _fresh_scope(src, scope):
+    """作用域等级+元凶: 全档源认 level, 封顶源 min(level,1)。
+    元凶取最高档内有效天数最差者, extra=同档其余源数(提示报等 N 项)。"""
+    cand = []
+    for key, full in _FRESH_SCOPES[scope]:
+        s = src.get(key)
+        if not s:
+            continue
+        lv = s.get("level") or 0
+        if not full:
+            lv = min(lv, 1)
+        eff = max([d for d in (s.get("days"), s.get("biz_days")) if d is not None] or [0])
+        cand.append((lv, eff, s))
+    if not cand:
+        return {"level": 0, "culprit": "", "days": None, "extra": 0}
+    top = max(c[0] for c in cand)
+    worst = sorted([c for c in cand if c[0] == top], key=lambda c: -c[1])
+    return {"level": top, "culprit": worst[0][2].get("label") or "",
+            "days": worst[0][1] if top else None,
+            "extra": len(worst) - 1 if top else 0}
 
 
 # 面板源行固定序(不随数据库返回序漂移): 日更库存/订单在前, 流水/回款/档案在后
@@ -868,10 +908,10 @@ def data_freshness(channel: str = "jd"):
                      "last_biz_date": str(r.get("last_biz_date") or "")[:10],
                      "biz_date": str(r.get("last_biz_date") or "")[:10],
                      "days": _d, "biz_days": _bd,
-                     "import_level": _lvl(_d, _dtp), "biz_level": _lvl(_bd, _dtp),
+                     "import_level": _lvl(_d, _dtp), "biz_level": _fresh_biz_level(_bd, _dtp),
                      "derived": False,
                      # 总档认导入与内容更差者(导旧文件不假新鲜), 行内分开着色
-                     "level": max(_lvl(_d, _dtp), _lvl(_bd, _dtp))}
+                     "level": max(_lvl(_d, _dtp), _fresh_biz_level(_bd, _dtp))}
     # 2027-01-01 库存新鲜度随源数据同步: 自有仓可用量是期初+出入库流水派生,
     #   不是只认库存快照导入。快照停在 2026-11-09(53 天), 但出入库流水已更新到
     #   12-29 并重算库存, 旧口径把待处理/健康/断货三指标全拖红。
@@ -896,9 +936,9 @@ def data_freshness(channel: str = "jd"):
             if _imp_days is not None and (_inv["days"] is None or _imp_days < _inv["days"]):
                 _bd = _days(_cov)
                 _inv.update({"days": _imp_days,
-                             "level": max(_lvl(_imp_days, "inventory"), _lvl(_bd, "inventory")),
+                             "level": max(_lvl(_imp_days, "inventory"), _fresh_biz_level(_bd, "inventory")),
                              "import_level": _lvl(_imp_days, "inventory"),
-                             "biz_level": _lvl(_bd, "inventory"),
+                             "biz_level": _fresh_biz_level(_bd, "inventory"),
                              "derived": True,
                              "last_biz_date": _cov, "biz_date": _cov, "biz_days": _bd,
                              "last_import_at": max(_imps),
@@ -931,7 +971,8 @@ def data_freshness(channel: str = "jd"):
             if _eff is None:
                 continue
             names.append(s["label"])
-            _lv = _lvl(_eff, s.get("doc_type"))
+            _lv = (_fresh_biz_level(_eff, s.get("doc_type"))
+                   if s.get("biz_days") is not None else _lvl(_eff, s.get("doc_type")))
             if best is None or (_lv, _eff) > (best[0], best[1]):
                 best = (_lv, _eff, s)
         if not best:
@@ -972,10 +1013,9 @@ def data_freshness(channel: str = "jd"):
         {"key": "risk", "label": "濒临断货", "updated_at": _eval_at,
          **_worse("inventory", "order")},
     ]
-    lv = 0
-    for s in src.values():
-        lv = max(lv, s["level"])
+    _scopes = {k: _fresh_scope(src, k) for k in _FRESH_SCOPES}
     _ordered = [src[k] for k in _FRESH_ORDER if k in src]
     _ordered += [s for k, s in src.items() if k not in _FRESH_ORDER]
     return ok({"channel": channel or "jd", "sources": _ordered,
-               "metrics": metrics, "staleLevel": lv})
+               "metrics": metrics, "staleLevel": _scopes["header"]["level"],
+               "scopes": _scopes})

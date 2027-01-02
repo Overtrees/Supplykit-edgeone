@@ -36,6 +36,14 @@ export type FreshData = {
     dep_from?: string
   }>
   staleLevel: number
+  scopes?: Record<string, { level: number; culprit: string; days: number | null; extra: number }>
+}
+
+/** 作用域圆点(§15.267): 页眉/页内按依赖分工, 旧后端无 scopes 时回退 staleLevel */
+export function staleScope(data: FreshData | null, scope: string) {
+  const sc = data?.scopes?.[scope]
+  if (sc) return sc
+  return { level: data?.staleLevel || 0, culprit: '', days: null, extra: 0 }
 }
 
 const DOT_COLOR = ['transparent', 'var(--warning)', 'var(--danger)']
@@ -108,15 +116,22 @@ export function StaleDot({
   level,
   days,
   label,
+  extra,
 }: {
   level: number
   days?: number | null
   label?: string
+  extra?: number
 }) {
   if (!level) return null
+  const hint = label
+    ? extra
+      ? t('fr.data_stale_more', { label, d: days ?? '?', n: extra })
+      : t('fr.data_stale', { label, d: days ?? '?' })
+    : undefined
   return (
     <span
-      title={label ? t('fr.data_stale', { label, d: days ?? '?' }) : undefined}
+      title={hint}
       style={{
         width: 7,
         height: 7,
@@ -135,17 +150,27 @@ export function StaleDot({
 export function StaleDotInline({
   level,
   days,
+  label,
+  extra,
   onClick,
 }: {
   level: number
   days?: number | null
+  label?: string
+  extra?: number
   onClick?: () => void
 }) {
   if (!level) return null
   return (
     <span
       onClick={onClick}
-      title={t('fr.data_stale_click', { d: days ?? '?' })}
+      title={
+        label
+          ? extra
+            ? t('fr.data_stale_more_click', { label, d: days ?? '?', n: extra })
+            : t('fr.data_stale_click2', { label, d: days ?? '?' })
+          : t('fr.data_stale_click', { d: days ?? '?' })
+      }
       style={{
         width: 7,
         height: 7,

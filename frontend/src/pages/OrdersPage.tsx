@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react'
 import { apiJson } from '../api/client'
 import { useAppStore } from '../store/useAppStore'
 import { clearCache, abortScope } from '../api/client'
-import { useFreshness, StaleDot } from '../components/Freshness'
+import { useFreshness, StaleDot, staleScope } from '../components/Freshness'
 import EmptyState from '../components/EmptyState'
 import ErrorRetry from '../components/ErrorRetry'
 import { useToast } from '../components/Toast'
@@ -216,8 +216,10 @@ export default function OrdersPage() {
               d: COLS.length,
             })}
             <StaleDot
-              level={fresh?.staleLevel || 0}
-              days={Math.max(...(fresh?.sources || []).map(s => s.days ?? 0), 0)}
+              level={staleScope(fresh, 'orders').level}
+              days={staleScope(fresh, 'orders').days}
+              label={staleScope(fresh, 'orders').culprit}
+              extra={staleScope(fresh, 'orders').extra}
             />
           </span>
           {/* 2026-11-02 S2-4/A: 订单只保留 365 天, 更早的在历史归档 —— 不给入口的话

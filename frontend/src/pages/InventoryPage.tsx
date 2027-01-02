@@ -1,7 +1,7 @@
 import React, { useCallback, useState, useMemo, useEffect, useRef } from 'react'
 import { daysSinceCn } from '../utils/date'
 import { api, clearCache, abortScope, apiJson, isCanceled } from '../api/client'
-import { useFreshness, StaleDot } from '../components/Freshness'
+import { useFreshness, StaleDot, staleScope } from '../components/Freshness'
 import EmptyState from '../components/EmptyState'
 import ErrorRetry from '../components/ErrorRetry'
 import { IconLoading, IconCircle, IconCircleCheck } from '../components/Icons'
@@ -415,8 +415,10 @@ export default function InventoryPage({ highlightSku, highlightWarehouse }: Inve
             })}
             {s ? ` · "${s}"` : ''}
             <StaleDot
-              level={fresh?.staleLevel || 0}
-              days={Math.max(...(fresh?.sources || []).map(s => s.days ?? 0), 0)}
+              level={staleScope(fresh, 'inventory').level}
+              days={staleScope(fresh, 'inventory').days}
+              label={staleScope(fresh, 'inventory').culprit}
+              extra={staleScope(fresh, 'inventory').extra}
             />
           </span>
         </span>

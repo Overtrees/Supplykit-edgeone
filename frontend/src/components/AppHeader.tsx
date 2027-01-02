@@ -1,5 +1,5 @@
 import type { MutableRefObject, Dispatch, SetStateAction, ReactNode } from 'react'
-import { StaleDotInline, FreshPopover } from './Freshness'
+import { StaleDotInline, FreshPopover, staleScope } from './Freshness'
 import type { FreshData } from './Freshness'
 import { channelName } from './channels'
 import { t } from '../locale'
@@ -80,8 +80,10 @@ export default function AppHeader({
               <div className="header-left">
                 <span className="header-status" style={{ position: 'relative' }}>
                   <StaleDotInline
-                    level={fresh?.staleLevel || 0}
-                    days={Math.max(...(fresh?.sources || []).map(s => s.days ?? 0), 0)}
+                    level={staleScope(fresh, 'header').level}
+                    days={staleScope(fresh, 'header').days}
+                    label={staleScope(fresh, 'header').culprit}
+                    extra={staleScope(fresh, 'header').extra}
                     onClick={() => setFreshOpen(v => !v)}
                   />
                   {freshOpen && <FreshPopover data={fresh} onClose={() => setFreshOpen(false)} />}

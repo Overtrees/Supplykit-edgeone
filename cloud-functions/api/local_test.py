@@ -735,6 +735,26 @@ check("§15.264 固定行序+dep_from/dep_level+derived/missing 字段, 前端�
       and "合成派生行不再显未知" in _src_misc263,
       "misc.py/Freshness.tsx")
 
+# §15.267 收窄版: 日更红线≥5/库存覆盖认流水阈值/作用域分工与元凶
+from routes.misc import _fresh_level as _fl267, _fresh_biz_level as _fbl267, _fresh_scope as _fs267
+check("§15.267 日更橙不变红线≥5, 库存覆盖认流水7/30不封顶",
+      _fl267(1, "order") == 0 and _fl267(2, "order") == 1 and _fl267(4, "order") == 1
+      and _fl267(5, "order") == 2 and _fbl267(4, "inventory") == 0
+      and _fbl267(8, "inventory") == 1 and _fbl267(31, "inventory") == 2,
+      "misc._fresh_level/_fresh_biz_level")
+_src267 = {k: {"label": k, "level": 0, "days": 0, "biz_days": None}
+           for k in ("order", "inventory", "platform_inv", "inventory_b",
+                     "inbound", "outbound", "gmv_flow", "product", "supplier")}
+_src267["gmv_flow"].update(level=2, days=90)
+_src267["product"].update(level=2, days=90)
+check("§15.267 页眉回款档案封顶橙, 页内分工, 元凶加等N项",
+      _fs267(_src267, "header")["level"] == 1
+      and _fs267(_src267, "orders")["level"] == 0
+      and _fs267(_src267, "replen")["level"] == 1
+      and _fs267(_src267, "header")["extra"] == 1
+      and _fs267(_src267, "header")["culprit"] in ("gmv_flow", "product"),
+      "misc._fresh_scope")
+
 r = client.get("/replenishment-config/history?channel=jd", headers=AH)
 check("config history 200", r.status_code == 200 and r.json().get("ok") is True, r.text[:120])
 r = client.get("/replenishment-config/slow-cats?channel=jd", headers=AH)
