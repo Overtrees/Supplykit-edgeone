@@ -238,7 +238,7 @@ export function FreshPopover({
                       <span style={{ color: 'var(--warning)' }}> · {t('fr.content_old')}</span>
                     ) : null}
                   </span>
-                  {s2.biz_date && s2.biz_date !== s2.import_date ? (
+                  {s2.biz_date && s2.biz_days != null && s2.biz_date !== s2.import_date ? (
                     <span className="fresh-sub">{t('fr.data_until', { date: s2.biz_date })}</span>
                   ) : null}
                 </span>
