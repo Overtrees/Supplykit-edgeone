@@ -730,10 +730,10 @@ def flow_records_list(target: str = "inbound", page: int = 1, page_size: int = 5
 # 现在: 天数取「业务日期差」与「导入时间差」的**更差者**(内容旧就是旧, 不问谁导的);
 #      阈值按该源真实更新节奏分档, 日更源 1 天就橙。
 _FRESH_TTL = {          # doc_type → (转橙, 转红) 天数
-    "order": (1, 4),           # 订单: 日更, ≥5 天红(吸收长假+漏导一天, 橙不变保提醒)
-    "inventory": (1, 4),       # 库存快照: 日更
-    "platform_inv": (1, 4),
-    "inventory_b": (1, 4),
+    "order": (1, 3),           # 订单: 日更, 隔一天没单就是异常
+    "inventory": (1, 3),       # 库存快照: 日更
+    "platform_inv": (1, 3),
+    "inventory_b": (1, 3),
     "inbound": (7, 30),        # 出入库流水: 随业务发生, 一周没动静正常
     "outbound": (7, 30),
     "gmv_flow": (30, 60),      # 回款: 按月导入(上月 GMV), 月中差 15 天是常态
@@ -770,8 +770,7 @@ def _fresh_level(days, doc_type=""):
     return 0 if days <= _warn else (1 if days <= _err else 2)
 
 # §15.267 收窄版: 页眉只认日更关键源全档, 回款/档案/流水封顶橙(面板行内红保留);
-# 页内按依赖分工, 补货含 product 橙封顶。库存业务覆盖是出入库流水派生,
-# 认流水阈值 7/30 不封顶(停更超月仍红), 不再套日更阈值放大。
+# 页内按依赖分工, 补货含 product 橙封顶。分级阈值维持原口径不放宽。
 _FRESH_DAILY = ("order", "inventory", "platform_inv", "inventory_b")
 _FRESH_SCOPES = {
     "header": tuple((k, k in _FRESH_DAILY) for k in ("order", "inventory", "platform_inv", "inventory_b",
@@ -784,8 +783,8 @@ _FRESH_SCOPES = {
 
 
 def _fresh_biz_level(days, doc_type=""):
-    """业务覆盖档: 库存覆盖源于出入库流水, 认流水阈值; 其余认本源阈值。"""
-    return _fresh_level(days, "inbound" if doc_type == "inventory" else doc_type)
+    """业务覆盖档: 认本源阈值(原口径, 用户裁定阈值不放宽)。"""
+    return _fresh_level(days, doc_type)
 
 
 def _fresh_scope(src, scope):
