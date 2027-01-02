@@ -730,16 +730,17 @@ check("§15.264 固定行序+dep_from/dep_level+derived/missing 字段, 前端�
       _fo264[0] == "order" and len(_fo264) == 9
       and '"dep_from"' in _src_misc263 and '"derived": True' in _src_misc263
       and '<button' in _src_fresh and "fr.never_imported" in _src_fresh
-      and "fr.flow_until" in _src_fresh
+      and "fr.calibration" in _src_fresh and "fr.flow_until" not in _src_fresh
       and "calc(14px + env(safe-area-inset-bottom))" not in _src_fresh
       and "合成派生行不再显未知" in _src_misc263,
       "misc.py/Freshness.tsx")
 
 # §15.267 收窄版: 阈值原口径/作用域分工与元凶
 from routes.misc import _fresh_level as _fl267, _fresh_biz_level as _fbl267, _fresh_scope as _fs267
-check("§15.267 阈值维持原口径: 日更1/3, 库存业务档认本源阈值",
+check("§15.268 阈值: 日更1/3, 自有仓认流水覆盖7/30不日更判红",
       _fl267(1, "order") == 0 and _fl267(2, "order") == 1 and _fl267(4, "order") == 2
-      and _fbl267(4, "inventory") == 2 and _fbl267(2, "inventory") == 1,
+      and _fbl267(4, "inventory") == 0 and _fbl267(8, "inventory") == 1
+      and _fbl267(31, "inventory") == 2,
       "misc._fresh_level/_fresh_biz_level")
 _src267 = {k: {"label": k, "level": 0, "days": 0, "biz_days": None}
            for k in ("order", "inventory", "platform_inv", "inventory_b",
@@ -753,6 +754,16 @@ check("§15.267 页眉回款档案封顶橙, 页内分工, 元凶加等N项",
       and _fs267(_src267, "header")["extra"] == 1
       and _fs267(_src267, "header")["culprit"] in ("gmv_flow", "product"),
       "misc._fresh_scope")
+
+from routes.misc import _FRESH_DAILY as _fd268
+_src268 = dict(_src267)
+_src268["inventory"] = {"label": "库存", "level": 2, "days": 40, "biz_days": 40}
+check("§15.268 页眉日更只认订单/平台/B仓, 库存封顶橙; 校准字段在位",
+      _fd268 == ("order", "platform_inv", "inventory_b")
+      and _fs267(_src268, "header")["level"] == 1
+      and _fs267(_src268, "inventory")["level"] == 2
+      and '"calibration_at"' in _src_misc263 and '"flow_date"' in _src_misc263
+      and "ledger_begin_adj" in _src_misc263, "misc._FRESH_DAILY/_fresh_scope")
 
 r = client.get("/replenishment-config/history?channel=jd", headers=AH)
 check("config history 200", r.status_code == 200 and r.json().get("ok") is True, r.text[:120])
@@ -5909,8 +5920,9 @@ try:
           not _bad_ins, str(_bad_ins))
     check("§15.221 record_freshness 取库里真实 MAX(业务日期)",
           "MAX(ordered_at)" in open("routes/common.py", encoding="utf-8").read())
-    check("§15.260 库存新鲜度随出入库流水派生(不只认快照导入)",
-          "库存新鲜度随源数据同步" in _src210 and "_imp_days" in _src210)
+    check("§15.268 库存新鲜度认流水覆盖+期初校准(不认快照导入日)",
+          '"flow_date"' in _src210 and '"calibration_at"' in _src210
+          and "_imp_days" not in _src210)
     _cl260 = open("routes/cleansing.py", encoding="utf-8").read()
     check("§15.260 detect 复用后端解析回效期 SKU(xlsx 同路)",
           '"expiry_skus": sorted(set(_expiry))' in _cl260 and "expiry_managed='yes'" in _cl260)

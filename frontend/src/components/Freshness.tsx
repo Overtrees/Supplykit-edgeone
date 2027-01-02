@@ -23,6 +23,11 @@ export type FreshData = {
     biz_level?: number
     derived?: boolean
     missing?: boolean
+    flow_date?: string
+    calibration_at?: string
+    calibration_period?: string
+    ledger_period?: string
+    begin_date?: string
   }>
   metrics: Array<{
     key: string
@@ -286,17 +291,21 @@ export function FreshPopover({
                   >
                     {s2.missing
                       ? `— · ${t('fr.never_imported')}`
-                      : `${s2.import_date || s2.biz_date || s2.last_biz_date || '—'} · ${fmtDays(s2.days)}`}
+                      : s2.doc_type === 'inventory'
+                        ? `${s2.flow_date || '—'} · ${fmtDays(s2.days)}`
+                        : `${s2.import_date || s2.biz_date || s2.last_biz_date || '—'} · ${fmtDays(s2.days)}`}
                   </span>
                   {s2.missing ? (
                     <span className="fresh-sub">{t('fr.no_record')}</span>
-                  ) : s2.biz_date &&
-                    s2.biz_days != null &&
-                    (s2.derived || s2.biz_date !== s2.import_date) ? (
+                  ) : s2.doc_type === 'inventory' ? (
+                    <span className="fresh-sub">
+                      {s2.calibration_at
+                        ? t('fr.calibration', { date: s2.calibration_at.slice(0, 10) })
+                        : t('fr.carryover', { period: s2.ledger_period || '—' })}
+                    </span>
+                  ) : s2.biz_date && s2.biz_days != null && s2.biz_date !== s2.import_date ? (
                     <span className="fresh-sub" style={{ color: LEVEL_COLOR[s2.biz_level ?? 0] }}>
-                      {s2.derived
-                        ? t('fr.flow_until', { date: s2.biz_date })
-                        : t('fr.data_until', { date: s2.biz_date })}
+                      {t('fr.data_until', { date: s2.biz_date })}
                     </span>
                   ) : null}
                 </span>

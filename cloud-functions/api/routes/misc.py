@@ -731,8 +731,8 @@ def flow_records_list(target: str = "inbound", page: int = 1, page_size: int = 5
 #      阈值按该源真实更新节奏分档, 日更源 1 天就橙。
 _FRESH_TTL = {          # doc_type → (转橙, 转红) 天数
     "order": (1, 3),           # 订单: 日更, 隔一天没单就是异常
-    "inventory": (1, 3),       # 库存快照: 日更
-    "platform_inv": (1, 3),
+    "inventory": (7, 30),      # 自有仓: 非日更, 可用=期初+出入库流水派生(决策0002), 认流水覆盖阈值
+    "platform_inv": (1, 3),       # 平台/B仓快照: 后台导出即权威, 日更
     "inventory_b": (1, 3),
     "inbound": (7, 30),        # 出入库流水: 随业务发生, 一周没动静正常
     "outbound": (7, 30),
@@ -771,7 +771,9 @@ def _fresh_level(days, doc_type=""):
 
 # §15.267 收窄版: 页眉只认日更关键源全档, 回款/档案/流水封顶橙(面板行内红保留);
 # 页内按依赖分工, 补货含 product 橙封顶。分级阈值维持原口径不放宽。
-_FRESH_DAILY = ("order", "inventory", "platform_inv", "inventory_b")
+# §15.268 自有仓非日更(决策0002/§15.151: 可用=期初+流水, 文件只供期初实盘/
+# 在途/安全库存), 页眉日更关键源只剩订单/平台/B仓, 库存行认流水覆盖+期初校准。
+_FRESH_DAILY = ("order", "platform_inv", "inventory_b")
 _FRESH_SCOPES = {
     "header": tuple((k, k in _FRESH_DAILY) for k in ("order", "inventory", "platform_inv", "inventory_b",
                 "inbound", "outbound", "gmv_flow", "product", "supplier")),
@@ -911,11 +913,10 @@ def data_freshness(channel: str = "jd"):
                      "derived": False,
                      # 总档认导入与内容更差者(导旧文件不假新鲜), 行内分开着色
                      "level": max(_lvl(_d, _dtp), _fresh_biz_level(_bd, _dtp))}
-    # 2027-01-01 库存新鲜度随源数据同步: 自有仓可用量是期初+出入库流水派生,
-    #   不是只认库存快照导入。快照停在 2026-11-09(53 天), 但出入库流水已更新到
-    #   12-29 并重算库存, 旧口径把待处理/健康/断货三指标全拖红。
-    #   派生口径: 流水路径天数=max(最近一次相关导入年龄, 流水业务覆盖日期年龄)
-    #   (导旧文件不假新鲜); 快照路径=快照导入年龄; 取较新者。平台/B仓仍只认快照。
+    # §15.268 自有仓库存行认流水覆盖+期初校准, 不认库存文件导入日:
+    #   决策0002/§15.151 可用=期初+本月入-出, 文件可用值不采信, 只供窗口内
+    #   实盘校准期初/在途/安全库存。等级认流水覆盖(7/30), 期初校准时点
+    #   (ledger_begin_adj.applied_at)与账期单列展示, 无校准即结转不判红。
     _inv = src.get("inventory")
     _flows = [src[k] for k in ("inbound", "outbound") if src.get(k)]
     if not _inv and _flows:
@@ -929,19 +930,29 @@ def data_freshness(channel: str = "jd"):
         src["inventory"] = _inv
     if _inv:
         _cov = max([f["last_biz_date"] for f in _flows if f.get("last_biz_date")] or [""])
-        _imps = [x["last_import_at"] for x in [_inv] + _flows if x.get("last_import_at")]
-        if _cov and _imps:
-            _imp_days = _days(max(_imps))
-            if _imp_days is not None and (_inv["days"] is None or _imp_days < _inv["days"]):
-                _bd = _days(_cov)
-                _inv.update({"days": _imp_days,
-                             "level": max(_lvl(_imp_days, "inventory"), _fresh_biz_level(_bd, "inventory")),
-                             "import_level": _lvl(_imp_days, "inventory"),
-                             "biz_level": _fresh_biz_level(_bd, "inventory"),
-                             "derived": True,
-                             "last_biz_date": _cov, "biz_date": _cov, "biz_days": _bd,
-                             "last_import_at": max(_imps),
-                             "import_date": max(_imps)[:10]})
+        _bd = _days(_cov) if _cov else None
+        _cal_at = _cal_period = _led_period = _begin_date = ""
+        try:
+            _r = _q("SELECT applied_at AS m, period AS p FROM ledger_begin_adj "
+                    "WHERE channel=%s AND warehouse_type='own' "
+                    "ORDER BY applied_at DESC LIMIT 1", [channel or "jd"])
+            if _r:
+                _cal_at = str((_r[0] or {}).get("m") or "")[:19]
+                _cal_period = str((_r[0] or {}).get("p") or "")[:7]
+            _r = _q("SELECT period, begin_date FROM ledger_state "
+                    "WHERE channel=%s AND warehouse_type='own'", [channel or "jd"])
+            if _r:
+                _led_period = str((_r[0] or {}).get("period") or "")[:7]
+                _begin_date = str((_r[0] or {}).get("begin_date") or "")[:10]
+        except Exception as _e:
+            try_err('misc', '新鲜度期初校准查询降级', _e)
+        _lv = _fresh_biz_level(_bd, "inventory")
+        _inv.update({"days": _bd, "biz_days": _bd,
+                     "level": _lv, "import_level": _lv, "biz_level": _lv,
+                     "derived": True, "flow_date": _cov,
+                     "last_biz_date": _cov, "biz_date": _cov,
+                     "calibration_at": _cal_at, "calibration_period": _cal_period,
+                     "ledger_period": _led_period, "begin_date": _begin_date})
     # 缺失源也要可见(2026-11-16): 「从未导入」不等于「新鲜」。
     #   原实现只返回**有记录**的源 —— jd 9 类只有 3 类, other 只有 3 类,
     #   另外几类在弹层里连一行都没有, 用户看不出"少了一半"。
