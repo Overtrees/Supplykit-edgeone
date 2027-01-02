@@ -800,11 +800,11 @@ def _fresh_scope(src, scope):
         if not full:
             lv = min(lv, 1)
         eff = max([d for d in (s.get("days"), s.get("biz_days")) if d is not None] or [0])
-        cand.append((lv, eff, s))
+        cand.append((lv, eff, s, full))
     if not cand:
         return {"level": 0, "culprit": "", "days": None, "extra": 0}
     top = max(c[0] for c in cand)
-    worst = sorted([c for c in cand if c[0] == top], key=lambda c: -c[1])
+    worst = sorted([c for c in cand if c[0] == top], key=lambda c: (not c[3], -c[1]))
     return {"level": top, "culprit": worst[0][2].get("label") or "",
             "days": worst[0][1] if top else None,
             "extra": len(worst) - 1 if top else 0}
