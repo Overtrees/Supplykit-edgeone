@@ -27,6 +27,7 @@
 import json
 import os
 import sys
+import time
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -107,12 +108,18 @@ def main():
     elif not pid:
         why = "无 ProjectId(.edgeone/ 被 gitignore, CI 需显式传 EDGEONE_PROJECT_ID)"
     else:
-        try:
-            envs = fetch_envs(token, pid)
-            if not envs.get("TIDB_HOST"):
-                envs, why = {}, "EdgeOne 未返回 TIDB_HOST"
-        except Exception as e:
-            envs, why = {}, "%s: %s" % (type(e).__name__, str(e)[:100])
+        # 瞬断重试(2027-01-02: RemoteDisconnected 一次即回落旧 secrets 库,
+        # 冒烟对着过期 schema 假红 7 条; 生产库同轮 326/326 全绿)
+        for attempt in range(3):
+            try:
+                envs = fetch_envs(token, pid)
+                if not envs.get("TIDB_HOST"):
+                    envs, why = {}, "EdgeOne 未返回 TIDB_HOST"
+                break
+            except Exception as e:
+                envs, why = {}, "%s: %s" % (type(e).__name__, str(e)[:100])
+                if attempt < 2:
+                    time.sleep(2 * (attempt + 1))
 
     if envs:
         src = "edgeone"
@@ -121,8 +128,8 @@ def main():
         pairs = fallback()
         src = "secrets" if pairs else "none"
         if pairs:
-            print("::warning title=用回落的旧凭据::%s, 本轮 SQL 冒烟跑的是 GitHub Secrets 副本;"
-                  " 它可能与线上不一致, 修法见 docs/DEVELOPMENT.md" % why)
+            print("::warning title=用回落的旧凭据::%s, GitHub Secrets 副本可能与线上不一致"
+                  " —— 本轮跳过 SQL 冒烟(只跑回归), 修法见 docs/DEVELOPMENT.md" % why)
         else:
             print("::warning title=无数据库凭据::%s, 且无回落 secrets —— 本轮跳过 SQL 冒烟" % why)
 
