@@ -584,7 +584,7 @@ export const ALIAS_EXT = {
 
 /** 表头后缀(必)/(选)/(req.)/(opt.)剥离: 模板表头带后缀, 别名认裸名 */
 export const stripReqSuffix = (name: string) =>
-  String(name || '').replace(/\s*[（(](必|选|req\.?|opt\.?)[）)]\s*$/i, '').trim()
+  String(name || '').replace(/\s*[（(](\u5fc5|\u9009|req\.?|opt\.?)[）)]\s*$/i, '').trim()
 
 /**
  * 列名 → 目标字段(类型感知): 先认当前导入类型字段集的中英标签(fieldLabelIn 同源,
