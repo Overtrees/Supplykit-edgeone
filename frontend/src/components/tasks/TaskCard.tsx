@@ -314,11 +314,8 @@ export default function TaskCard({
         {isLedger && st === 'running' && (
           <div className="task-card-meta task-num">
             <span>
-              {ledgerPeriods[ledgerPi] || ''}{' '}
-              {t('task.ledger_stage_' + (ledgerStage || 'write'))}
-              {ledgerStage === 'write' && ledgerRows > 0
-                ? ` ${ledgerCursor}/${ledgerRows}`
-                : ''}
+              {ledgerPeriods[ledgerPi] || ''} {t('task.ledger_stage_' + (ledgerStage || 'write'))}
+              {ledgerStage === 'write' && ledgerRows > 0 ? ` ${ledgerCursor}/${ledgerRows}` : ''}
             </span>
           </div>
         )}

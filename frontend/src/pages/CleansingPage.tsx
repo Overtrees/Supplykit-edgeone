@@ -187,7 +187,7 @@ export default function CleansingPage() {
       ;(d.columns || []).forEach(c => {
         // 识别优先级: 用户自定义别名(历史手工映射记忆) → resolveAlias(本类型中英标签→全局别名)
         // 目标必须属于当前导入类型字段集(避免订单页识别出库存/出入库无关字段)
-        let key = customAlias[c.name] || resolveAlias(tt, c.name)
+        const key = customAlias[c.name] || resolveAlias(tt, c.name)
         if (key) a[c.name] = { target: key, type: 'string' }
       })
       // 以用户已选类型为锚点展示对应字段集; 仅当当前类型 0 命中(上次类型残留/选错)时,
@@ -197,7 +197,11 @@ export default function CleansingPage() {
         for (const _t of Object.keys(TARGET_FIELDS)) _typeHits[_t] = 0
         ;(d.columns || []).forEach(c => {
           for (const _t of Object.keys(TARGET_FIELDS)) {
-            if (customAlias[c.name] ? TARGET_FIELDS[_t].some(_f => _f.t === customAlias[c.name]) : resolveAlias(_t, c.name))
+            if (
+              customAlias[c.name]
+                ? TARGET_FIELDS[_t].some(_f => _f.t === customAlias[c.name])
+                : resolveAlias(_t, c.name)
+            )
               _typeHits[_t] += 1
           }
         })
@@ -205,7 +209,7 @@ export default function CleansingPage() {
         if (_best && _best[1] >= 2) {
           setTt(_best[0])
           ;(d.columns || []).forEach(c => {
-            let key = customAlias[c.name] || resolveAlias(_best[0], c.name)
+            const key = customAlias[c.name] || resolveAlias(_best[0], c.name)
             if (key) a[c.name] = { target: key, type: 'string' }
           })
         }

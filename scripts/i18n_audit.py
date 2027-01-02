@@ -285,6 +285,20 @@ def scan_dynamic_prefix_health() -> list[tuple[str, str]]:
     return bad
 
 
+CONCAT_PREFIX_RE = re.compile(r"\bt\(\s*'([a-z][a-z0-9_.]*[._])'\s*\+")
+
+
+def concat_prefixes(texts=None):
+    """t('task.ledger_stage_' + stage) 这类拼接左半: 不是完整键, 是动态前缀。
+    只认源码里真出现的拼接, 不维护手工前缀表 —— 新拼接自动纳入。"""
+    if texts is None:
+        texts = list(_all_source_texts())
+    out = set()
+    for t in texts:
+        out |= set(CONCAT_PREFIX_RE.findall(t))
+    return out
+
+
 def _all_source_texts():
     for path in iter_sources():
         with open(path, encoding="utf-8") as fh:
@@ -300,7 +314,7 @@ def dead_keys(zh=None, used=None):
     """
     zh = locale_keys()[0] if zh is None else zh
     used = used_keys() if used is None else used
-    _dynp = tuple(x + "." for x in DYNAMIC_PREFIXES)
+    _dynp = tuple(x + "." for x in DYNAMIC_PREFIXES) + tuple(concat_prefixes())
     # 兜底: 只要键以完整字面量在任何源文件出现过(对象键 / 三元 / 查表 / 注释), 就算有人引用。
     #   静态求值做不到全知 —— 与其逐条攻各种写法(元组/简写/三元/条件表达式), 不如承认
     #   "字面量存在即未死"; 死键统计的用途是**清理候选**, 漏报几条远好于误报一堆。
@@ -497,6 +511,14 @@ def selftest() -> int:
     # 8) 键集合本身可解析(空集也算"解析成功", 所以要有下限)
     chk("字典规模合理", len(zh) > 500 and len(en) > 500, f"zh={len(zh)} en={len(en)}")
 
+    # 9) 拼接前缀: 左半不算缺键、其下键不算死键; 无字典键的拼接仍须报缺(负例)
+    _cp = concat_prefixes(["t('task.ledger_stage_' + stage)"])
+    chk("拼接前缀识别", _cp == {"task.ledger_stage_"}, str(_cp))
+    chk("拼接前缀下有字典键", any(x.startswith("task.ledger_stage_") for x in zh))
+    chk("拼接负例无键", not any(x.startswith("task.nope_") for x in zh))
+    chk("拼接键未混进死键",
+        not [x for x in dead_now if x.startswith("task.ledger_stage_")])
+
     print("自检:", "PASS" if ok else "FAIL")
     return 0 if ok else 1
 
@@ -528,8 +550,9 @@ def main() -> int:
     for _p in iter_sources():
         with open(_p, encoding="utf-8") as _fh:
             t_lit |= set(re.findall(r"\bt\(\s*'([^']+)'", _fh.read()))
+    _concat = concat_prefixes()
     missing = sorted(k for k in t_lit if k not in zh and k not in _dyn_prefix
-                     and not k.endswith("."))
+                     and not (k in _concat and any(x.startswith(k) for x in zh)))
     # 动态前缀命名空间不逐条判死(由 scan_dynamic_prefix_health 兜底),
     #   否则 col./fld./seg. 下 161 条活键全被算成死键
     dead = dead_keys(zh, used)

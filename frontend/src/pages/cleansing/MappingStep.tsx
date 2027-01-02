@@ -58,8 +58,21 @@ export default function MappingStep({
           </span>
         </div>
         {expirySkus.length > 0 && (
-          <div className="pill warning" style={{ display: 'block', marginBottom: 10, padding: '8px 10px', borderRadius: 8, fontSize: 'var(--font-xs)', lineHeight: 1.5 }}>
-            {t('cl.expiry_linkage', { n: expirySkus.length, skus: expirySkus.slice(0, 10).join('、') + (expirySkus.length > 10 ? '…' : '') })}
+          <div
+            className="pill warning"
+            style={{
+              display: 'block',
+              marginBottom: 10,
+              padding: '8px 10px',
+              borderRadius: 8,
+              fontSize: 'var(--font-xs)',
+              lineHeight: 1.5,
+            }}
+          >
+            {t('cl.expiry_linkage', {
+              n: expirySkus.length,
+              skus: expirySkus.slice(0, 10).join('、') + (expirySkus.length > 10 ? '…' : ''),
+            })}
           </div>
         )}
         {cols.map(c => {
@@ -151,7 +164,9 @@ export default function MappingStep({
                     /* 2026-11-01 必选字段加"(必)"后缀——与下载模板表头同源口径(必/选) */
                     <option key={f.t} value={f.t}>
                       {fieldLabel(f.t)}
-                      {((PRESET_REQUIRED[tt] || []).includes(f.t) || extraRequired.includes(f.t)) ? t('clean.required_suffix') : ''}
+                      {(PRESET_REQUIRED[tt] || []).includes(f.t) || extraRequired.includes(f.t)
+                        ? t('clean.required_suffix')
+                        : ''}
                     </option>
                   ))}
                   {cf

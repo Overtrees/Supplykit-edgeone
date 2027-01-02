@@ -296,17 +296,17 @@ export default function TaskPage() {
                     type === 'ledger_close'
                       ? t('task.ledger_sub', { periods: _lp })
                       : type === 'export'
-                      ? t(EXPORT_TYPE_NAME[result?.result?.type || result?.type] || 'task.export')
-                      : type === 'cleansing'
-                        ? t(
-                            CLEAN_TARGET_NAME[result?.result?.target || result?.target] ||
-                              'task.import',
-                          )
-                        : type === 'cleansing_eval'
-                          ? t('task.eval_delta')
-                          : type === 'rule_eval'
-                            ? t('task.eval_full')
-                            : task.task_id.slice(0, 22)
+                        ? t(EXPORT_TYPE_NAME[result?.result?.type || result?.type] || 'task.export')
+                        : type === 'cleansing'
+                          ? t(
+                              CLEAN_TARGET_NAME[result?.result?.target || result?.target] ||
+                                'task.import',
+                            )
+                          : type === 'cleansing_eval'
+                            ? t('task.eval_delta')
+                            : type === 'rule_eval'
+                              ? t('task.eval_full')
+                              : task.task_id.slice(0, 22)
                   return (
                     <TaskCard
                       key={task.task_id}

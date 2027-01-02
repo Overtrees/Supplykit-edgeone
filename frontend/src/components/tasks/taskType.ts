@@ -19,7 +19,14 @@
  */
 
 export type TaskType =
-  'cleansing' | 'cleansing_eval' | 'rule_eval' | 'export' | 'seed' | 'reset' | 'ledger_close' | 'unknown'
+  | 'cleansing'
+  | 'cleansing_eval'
+  | 'rule_eval'
+  | 'export'
+  | 'seed'
+  | 'reset'
+  | 'ledger_close'
+  | 'unknown'
 
 export interface TaskLike {
   task_type?: string
