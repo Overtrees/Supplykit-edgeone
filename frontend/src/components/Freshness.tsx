@@ -20,6 +20,10 @@ export type FreshData = {
     biz_date?: string
     biz_days?: number | null
     content_old?: boolean
+    import_level?: number
+    biz_level?: number
+    derived?: boolean
+    missing?: boolean
   }>
   metrics: Array<{
     key: string
@@ -29,6 +33,8 @@ export type FreshData = {
     from: string
     updated_at?: string
     dep_biz_date?: string
+    dep_level?: number
+    dep_from?: string
   }>
   staleLevel: number
 }
@@ -194,7 +200,8 @@ export function FreshPopover({
             width: '100%',
             maxWidth: 600,
             borderRadius: 'var(--radius-lg)',
-            padding: '18px 14px calc(14px + env(safe-area-inset-bottom))',
+            // 安全区只算一次: 容器 bottom 已含 safe-area, 内层不再叠加(§15.264)
+            padding: '18px 14px 14px',
             boxShadow: 'var(--shadow-sheet)',
             pointerEvents: 'auto',
             maxHeight: '70vh',
@@ -203,9 +210,14 @@ export function FreshPopover({
         >
           <div className="fresh-title">
             <span>{t('fr.title')}</span>
-            <span className="fresh-close clickable" onClick={onClose}>
+            <button
+              type="button"
+              className="fresh-close clickable"
+              onClick={onClose}
+              aria-label={t('common.close')}
+            >
               {t('common.close')}
-            </span>
+            </button>
           </div>
           <div className="fresh-hint">{t('fr.hint')}</div>
 
@@ -214,11 +226,20 @@ export function FreshPopover({
             {(data.metrics || []).map(m => (
               <div key={m.key} className="fresh-row">
                 <span className="fresh-label">{m.label}</span>
-                <span className="fresh-value" style={{ color: LEVEL_COLOR[m.level] }}>
-                  <span className="fresh-main">{fmtUpdated(m.updated_at)}</span>
+                {/* 更新时间恒灰, 只给依赖截至着色: 红的是依赖旧, 不是更新旧 */}
+                <span className="fresh-value" title={fmtUpdated(m.updated_at)}>
+                  <span className="fresh-main" style={{ color: LEVEL_COLOR[0] }}>
+                    {fmtUpdated(m.updated_at)}
+                  </span>
                   {m.dep_biz_date ? (
-                    <span className="fresh-sub">
-                      {t('fr.dep_until', { date: m.dep_biz_date.slice(5) })}
+                    <span
+                      className="fresh-sub"
+                      style={{ color: LEVEL_COLOR[m.dep_level ?? m.level] }}
+                    >
+                      {t('fr.dep_until', {
+                        from: m.dep_from || m.from,
+                        date: m.dep_biz_date.slice(5),
+                      })}
                     </span>
                   ) : null}
                 </span>
@@ -231,15 +252,34 @@ export function FreshPopover({
             {(data.sources || []).map(s2 => (
               <div key={s2.doc_type} className="fresh-row">
                 <span className="fresh-label">{s2.label}</span>
-                <span className="fresh-value" style={{ color: LEVEL_COLOR[s2.level] }}>
-                  <span className="fresh-main">
-                    {s2.import_date || s2.biz_date || s2.last_biz_date || '—'} · {fmtDays(s2.days)}
+                <span
+                  className="fresh-value"
+                  title={`${s2.import_date || s2.biz_date || '—'} · ${fmtDays(s2.days)}`}
+                >
+                  <span
+                    className="fresh-main"
+                    style={{ color: LEVEL_COLOR[s2.import_level ?? s2.level] }}
+                  >
+                    {s2.missing
+                      ? `— · ${t('fr.never_imported')}`
+                      : `${s2.import_date || s2.biz_date || s2.last_biz_date || '—'} · ${fmtDays(s2.days)}`}
                     {s2.content_old ? (
-                      <span style={{ color: 'var(--warning)' }}> · {t('fr.content_old')}</span>
+                      <span style={{ color: LEVEL_COLOR[s2.biz_level ?? 1] }}>
+                        {' '}
+                        · {t('fr.content_old')}
+                      </span>
                     ) : null}
                   </span>
-                  {s2.biz_date && s2.biz_days != null && s2.biz_date !== s2.import_date ? (
-                    <span className="fresh-sub">{t('fr.data_until', { date: s2.biz_date })}</span>
+                  {s2.missing ? (
+                    <span className="fresh-sub">{t('fr.no_record')}</span>
+                  ) : s2.biz_date &&
+                    s2.biz_days != null &&
+                    (s2.derived || s2.biz_date !== s2.import_date) ? (
+                    <span className="fresh-sub" style={{ color: LEVEL_COLOR[s2.biz_level ?? 0] }}>
+                      {s2.derived
+                        ? t('fr.flow_until', { date: s2.biz_date })
+                        : t('fr.data_until', { date: s2.biz_date })}
+                    </span>
                   ) : null}
                 </span>
               </div>

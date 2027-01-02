@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, renderHook, waitFor, act } from '@testing-library/react'
-import { useFreshness, StaleDotInline } from '../components/Freshness'
+import { useFreshness, StaleDotInline, FreshPopover } from '../components/Freshness'
 
 /**
  * 2026-12-01 看板胶囊新鲜度圆点不出 —— 根治的守门测试。
@@ -102,5 +102,55 @@ describe('StaleDotInline 阈值渲染门(语义不被改坏)', () => {
     expect(container.querySelector('span')).not.toBeNull()
     rerender(<StaleDotInline level={0} days={9} />)
     expect(container.querySelector('span')).toBeNull()
+  })
+})
+
+describe('FreshPopover §15.264 呈现', () => {
+  it('关闭是按钮语义, 未导入与未知区分, 依赖来源标注', () => {
+    const data = {
+      staleLevel: 2,
+      metrics: [
+        {
+          key: 'gmv',
+          label: 'GMV',
+          days: 4,
+          level: 2,
+          from: '订单',
+          updated_at: '2027-01-02 09:25:00',
+          dep_biz_date: '2026-12-29',
+          dep_level: 2,
+          dep_from: '订单',
+        },
+      ],
+      sources: [
+        {
+          doc_type: 'inventory',
+          label: '库存',
+          days: null,
+          level: 0,
+          last_biz_date: '',
+          missing: true,
+        },
+        {
+          doc_type: 'order',
+          label: '订单',
+          days: 4,
+          level: 2,
+          import_level: 2,
+          biz_level: 2,
+          last_biz_date: '2026-12-29',
+          import_date: '2026-12-29',
+          biz_date: '2026-12-29',
+          biz_days: 4,
+          content_old: false,
+        },
+      ],
+    }
+    const { container } = render(<FreshPopover data={data} onClose={() => {}} />)
+    expect(document.body.querySelector('button.fresh-close')).not.toBeNull()
+    expect(document.body.textContent).toContain('fr.never_imported')
+    expect(document.body.textContent).toContain('fr.no_record')
+    expect(document.body.textContent).toContain('fr.dep_until')
+    expect(container).toBeTruthy()
   })
 })

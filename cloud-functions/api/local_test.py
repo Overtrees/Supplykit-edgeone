@@ -720,6 +720,20 @@ check("§15.263 源双字段 import_date/biz_date+content_old, 指标 updated_at
       and '"updated_at": _eval_at' in _src_misc263
       and "fmtUpdated(m.updated_at)" in _src_fresh
       and "fr.yesterday" in _src_fresh, "misc.py/Freshness.tsx")
+# §15.264 内容旧只标假新鲜 + 依赖判色认覆盖 + 固定行序/派生标注/未知区分
+from routes.misc import _fresh_content_old as _fco264, _FRESH_ORDER as _fo264
+check("§15.264 内容旧仅假新鲜(导入新内容旧标/导入已旧不叠/无记账不标)",
+      _fco264(1, 4, "inventory") is True and _fco264(0, 60, "order") is True
+      and _fco264(4, 4, "order") is False and _fco264(None, 60, "order") is False
+      and _fco264(2, 4, "order") is False, "misc._fresh_content_old")
+check("§15.264 固定行序+dep_from/dep_level+derived/missing 字段, 前端按钮语义与安全区单算",
+      _fo264[0] == "order" and len(_fo264) == 9
+      and '"dep_from"' in _src_misc263 and '"derived": True' in _src_misc263
+      and '<button' in _src_fresh and "fr.never_imported" in _src_fresh
+      and "fr.flow_until" in _src_fresh
+      and "calc(14px + env(safe-area-inset-bottom))" not in _src_fresh
+      and "合成派生行不再显未知" in _src_misc263,
+      "misc.py/Freshness.tsx")
 
 r = client.get("/replenishment-config/history?channel=jd", headers=AH)
 check("config history 200", r.status_code == 200 and r.json().get("ok") is True, r.text[:120])

@@ -770,6 +770,22 @@ def _fresh_level(days, doc_type=""):
     return 0 if days <= _warn else (1 if days <= _err else 2)
 
 
+# 面板源行固定序(不随数据库返回序漂移): 日更库存/订单在前, 流水/回款/档案在后
+_FRESH_ORDER = ("order", "inventory", "platform_inv", "inventory_b",
+                "inbound", "outbound", "gmv_flow", "product", "supplier")
+
+
+def _fresh_content_old(import_days, biz_days, doc_type=""):
+    """「内容旧」只标假新鲜: 导入仍新(未超橙线)但内容覆盖已超红线。
+
+    导入本身已旧时主行天数/颜色已说明, 再叠标记是冗余(§15.264)。
+    无导入记账(import_days=None, 主天数回退业务日)同样不标。"""
+    if import_days is None or biz_days is None:
+        return False
+    _warn, _err = _fresh_ttl(doc_type)
+    return import_days <= _warn and biz_days > _err
+
+
 @router.get("/data-freshness")
 @traced
 def data_freshness(channel: str = "jd"):
@@ -857,31 +873,47 @@ def data_freshness(channel: str = "jd"):
         # 天数 = 业务日期差 与 导入时间差 的**更差者**(内容旧就是旧, 不问谁导的)
         _d = _days_of(r)
         _bd = _biz_days_of(r)
-        _cold = bool(_bd is not None and _bd > _fresh_ttl(_dtp)[1])
+        _imp_days = _days(r.get("last_import_at"))
+        _cold = _fresh_content_old(_imp_days, _bd, _dtp)
         src[_dtp] = {"doc_type": _dtp, "label": _LBL.get(_dtp, _dtp),
                      "last_import_at": str(r.get("last_import_at") or "")[:19],
                      "import_date": str(r.get("last_import_at") or "")[:10],
                      "last_biz_date": str(r.get("last_biz_date") or "")[:10],
                      "biz_date": str(r.get("last_biz_date") or "")[:10],
                      "days": _d, "biz_days": _bd, "content_old": _cold,
-                     "level": max(_lvl(_d, _dtp), 1 if _cold else 0)}
+                     "import_level": _lvl(_d, _dtp), "biz_level": _lvl(_bd, _dtp),
+                     "derived": False,
+                     # 总档认导入与内容更差者(导旧文件不假新鲜), 行内分开着色
+                     "level": max(_lvl(_d, _dtp), _lvl(_bd, _dtp))}
     # 2027-01-01 库存新鲜度随源数据同步: 自有仓可用量是期初+出入库流水派生,
     #   不是只认库存快照导入。快照停在 2026-11-09(53 天), 但出入库流水已更新到
     #   12-29 并重算库存, 旧口径把待处理/健康/断货三指标全拖红。
     #   派生口径: 流水路径天数=max(最近一次相关导入年龄, 流水业务覆盖日期年龄)
     #   (导旧文件不假新鲜); 快照路径=快照导入年龄; 取较新者。平台/B仓仍只认快照。
     _inv = src.get("inventory")
+    _flows = [src[k] for k in ("inbound", "outbound") if src.get(k)]
+    if not _inv and _flows:
+        # §15.264 other 自有仓从未走库存快照导入(种子直写无记账行), 但出入库
+        # 流水在库且库存由流水派生 —— 无记账不等于没更新, 合成派生行不再显未知。
+        _inv = {"doc_type": "inventory", "label": _LBL["inventory"],
+                "last_import_at": "", "import_date": "", "last_biz_date": "",
+                "biz_date": "", "days": None, "biz_days": None,
+                "content_old": False, "import_level": 0, "biz_level": 0,
+                "derived": False, "level": 0}
+        src["inventory"] = _inv
     if _inv:
-        _flows = [src[k] for k in ("inbound", "outbound") if src.get(k)]
         _cov = max([f["last_biz_date"] for f in _flows if f.get("last_biz_date")] or [""])
         _imps = [x["last_import_at"] for x in [_inv] + _flows if x.get("last_import_at")]
         if _cov and _imps:
             _imp_days = _days(max(_imps))
             if _imp_days is not None and (_inv["days"] is None or _imp_days < _inv["days"]):
                 _bd = _days(_cov)
-                _cold = bool(_bd is not None and _bd > _fresh_ttl("inventory")[1])
+                _cold = _fresh_content_old(_imp_days, _bd, "inventory")
                 _inv.update({"days": _imp_days,
-                             "level": max(_lvl(_imp_days, "inventory"), 1 if _cold else 0),
+                             "level": max(_lvl(_imp_days, "inventory"), _lvl(_bd, "inventory")),
+                             "import_level": _lvl(_imp_days, "inventory"),
+                             "biz_level": _lvl(_bd, "inventory"),
+                             "derived": True,
                              "last_biz_date": _cov, "biz_date": _cov, "biz_days": _bd,
                              "content_old": _cold,
                              "last_import_at": max(_imps),
@@ -896,22 +928,34 @@ def data_freshness(channel: str = "jd"):
                          "last_import_at": "", "import_date": "",
                          "last_biz_date": "", "biz_date": "",
                          "days": None, "biz_days": None, "content_old": False,
+                         "import_level": 0, "biz_level": 0, "derived": False,
                          "level": 0, "missing": True}
     # 缺记录 = 从未导入 → 视为未知(不报红, 避免新部署全红)
     def _worse(*keys):
-        """取依赖源中最差(天数最大); 用于指标级推导"""
+        """指标依赖判色认业务覆盖最差档(无覆盖语义的源认导入天数)。
+
+        今天导旧文件时导入天数=0, 只认导入会把指标洗灰, 与内容旧口径相反;
+        认覆盖则依赖截至行着色、更新时间恒灰, 红的是谁一眼可分(§15.264)。"""
         best = None
         names = []
         for k in keys:
             s = src.get(k)
-            if s and s.get("days") is not None:
-                names.append(s["label"])
-                if best is None or s["days"] > best["days"]:
-                    best = s
+            if not s:
+                continue
+            _eff = s.get("biz_days") if s.get("biz_days") is not None else s.get("days")
+            if _eff is None:
+                continue
+            names.append(s["label"])
+            _lv = _lvl(_eff, s.get("doc_type"))
+            if best is None or (_lv, _eff) > (best[0], best[1]):
+                best = (_lv, _eff, s)
         if not best:
-            return {"days": None, "level": 0, "from": ""}
-        return {"days": best["days"], "level": _lvl(best["days"], best.get("doc_type")),
-                "from": "/".join(names[:2])}
+            return {"days": None, "level": 0, "from": "",
+                    "dep_level": 0, "dep_from": "", "dep_biz_date": ""}
+        _lv, _eff, _s = best
+        return {"days": _eff, "level": _lv, "from": "/".join(names[:2]),
+                "dep_level": _lv, "dep_from": _s["label"],
+                "dep_biz_date": _s.get("biz_date") or _s.get("import_date") or ""}
 
     # 指标实际更新时间: GMV 认看板物化 built_at, 告警/健康/断货认最近评估完成
     # (增量 cleansing_eval / 全量 rule_eval 取新)。读侧聚合, 失败回退空串不拖垮面板。
@@ -934,23 +978,19 @@ def data_freshness(channel: str = "jd"):
     except Exception as _e:
         try_err('misc', '新鲜度评估时间降级', _e)
 
-    def _dep_biz(*keys):
-        _ds = [src[k]["biz_date"] for k in keys
-               if src.get(k) and src[k].get("biz_date")]
-        return min(_ds) if _ds else ""
-
     metrics = [
-        {"key": "gmv", "label": "上月 GMV", "updated_at": _mat_at,
-         "dep_biz_date": _dep_biz("order"), **_worse("order")},
+        {"key": "gmv", "label": "上月 GMV", "updated_at": _mat_at, **_worse("order")},
         {"key": "pending", "label": "待处理告警", "updated_at": _eval_at,
-         "dep_biz_date": _dep_biz("order", "inventory"), **_worse("order", "inventory")},
+         **_worse("order", "inventory")},
         {"key": "health", "label": "库存健康", "updated_at": _eval_at,
-         "dep_biz_date": _dep_biz("inventory", "order"), **_worse("inventory", "order")},
+         **_worse("inventory", "order")},
         {"key": "risk", "label": "濒临断货", "updated_at": _eval_at,
-         "dep_biz_date": _dep_biz("inventory", "order"), **_worse("inventory", "order")},
+         **_worse("inventory", "order")},
     ]
     lv = 0
     for s in src.values():
         lv = max(lv, s["level"])
-    return ok({"channel": channel or "jd", "sources": list(src.values()),
+    _ordered = [src[k] for k in _FRESH_ORDER if k in src]
+    _ordered += [s for k, s in src.items() if k not in _FRESH_ORDER]
+    return ok({"channel": channel or "jd", "sources": _ordered,
                "metrics": metrics, "staleLevel": lv})
